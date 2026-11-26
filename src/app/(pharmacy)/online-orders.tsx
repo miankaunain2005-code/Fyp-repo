@@ -1,8 +1,13 @@
+import BackButton from "@/src/components/BackButton";
 import { db } from "@/src/config/firebaseConfig";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
+import { TranslationKey } from "@/src/i18n";
+import { orderPayLabel } from "@/src/utils/orderPayment";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { collection, getDocs, orderBy, query } from "firebase/firestore";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   RefreshControl,
@@ -15,9 +20,15 @@ import {
 } from "react-native";
 
 export default function OnlineOrders() {
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const rtlText = isUrdu
+    ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+    : {};
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-
   const [search, setSearch] = useState("");
   const [orders, setOrders] = useState<any[]>([]);
 
@@ -26,7 +37,6 @@ export default function OnlineOrders() {
       setLoading(true);
 
       const q = query(collection(db, "orders"), orderBy("createdAt", "desc"));
-
       const snap = await getDocs(q);
 
       const data = snap.docs.map((doc) => ({
@@ -43,16 +53,16 @@ export default function OnlineOrders() {
     }
   };
 
-  useEffect(() => {
-    loadOrders();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      loadOrders();
+    }, []),
+  );
 
   const filteredOrders = useMemo(() => {
     const term = search.trim().toLowerCase();
 
-    if (!term) {
-      return orders;
-    }
+    if (!term) return orders;
 
     return orders.filter(
       (item: any) =>
@@ -64,7 +74,7 @@ export default function OnlineOrders() {
 
   const formatDate = (timestamp: any) => {
     if (!timestamp?.seconds) {
-      return "Just now";
+      return t("pharmacy.onlineOrders.justNow");
     }
 
     const date = new Date(timestamp.seconds * 1000);
@@ -82,47 +92,39 @@ export default function OnlineOrders() {
   const getStatusStyle = (status: string) => {
     switch (status) {
       case "Placed":
-        return {
-          backgroundColor: "#FEF3C7",
-          color: "#D97706",
-        };
-
+        return { backgroundColor: "#FEF3C7", color: "#D97706" };
       case "Processing":
-        return {
-          backgroundColor: "#DBEAFE",
-          color: "#0D9488",
-        };
-
+        return { backgroundColor: "#DBEAFE", color: "#0D9488" };
       case "Dispensed":
-        return {
-          backgroundColor: "#DCFCE7",
-          color: "#16A34A",
-        };
-
+        return { backgroundColor: "#DCFCE7", color: "#16A34A" };
       case "Delivered":
-        return {
-          backgroundColor: "#DCFCE7",
-          color: "#15803D",
-        };
-
+        return { backgroundColor: "#DCFCE7", color: "#15803D" };
       case "Cancelled":
-        return {
-          backgroundColor: "#FEE2E2",
-          color: "#DC2626",
-        };
-
+        return { backgroundColor: "#FEE2E2", color: "#DC2626" };
       default:
-        return {
-          backgroundColor: "#E2E8F0",
-          color: "#475569",
-        };
+        return { backgroundColor: "#E2E8F0", color: "#475569" };
     }
+  };
+
+  const getStatusLabel = (status: string) => {
+    const statusKeys: Record<string, TranslationKey> = {
+      Placed: "pharmacy.onlineOrders.status.placed",
+      Processing: "pharmacy.onlineOrders.status.processing",
+      Dispensed: "pharmacy.onlineOrders.status.dispensed",
+      Delivered: "pharmacy.onlineOrders.status.delivered",
+      Cancelled: "pharmacy.onlineOrders.status.cancelled",
+    };
+
+    const key = statusKeys[status];
+
+    return key ? t(key) : status;
   };
 
   const onRefresh = () => {
     setRefreshing(true);
     loadOrders();
   };
+
 
   return (
     <ScrollView
@@ -132,38 +134,29 @@ export default function OnlineOrders() {
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
       }
     >
-      {/* HEADER */}
-
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color="#fff" />
-        </TouchableOpacity>
-
+        <BackButton />
         <View style={{ marginLeft: 15 }}>
-          <Text style={styles.headerTitle}>Online Orders</Text>
-
-          <Text style={styles.headerSub}>
-            {orders.filter((item) => item.status === "Placed").length} New
-            Orders
+          <Text style={styles.headerTitle}>
+            {t("pharmacy.onlineOrders.title")}
+          </Text>
+          <Text style={[styles.headerSub, rtlText]}>
+            {orders.filter((item) => item.status === "Placed").length}{" "}
+            {t("pharmacy.onlineOrders.newOrders")}
           </Text>
         </View>
       </View>
 
-      {/* SEARCH */}
-
       <View style={styles.searchBox}>
         <Ionicons name="search" size={20} color="#64748B" />
-
         <TextInput
-          placeholder="Search patient..."
+          placeholder={t("pharmacy.onlineOrders.searchPlaceholder")}
           placeholderTextColor="#94A3B8"
           value={search}
           onChangeText={setSearch}
-          style={styles.searchInput}
+          style={[styles.searchInput, rtlText]}
         />
       </View>
-
-      {/* LOADING */}
 
       {loading ? (
         <ActivityIndicator
@@ -174,11 +167,11 @@ export default function OnlineOrders() {
       ) : filteredOrders.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Ionicons name="bag-check-outline" size={80} color="#CBD5E1" />
-
-          <Text style={styles.emptyTitle}>No Online Orders</Text>
-
-          <Text style={styles.emptySub}>
-            New patient orders will appear here.
+          <Text style={styles.emptyTitle}>
+            {t("pharmacy.onlineOrders.noOrders")}
+          </Text>
+          <Text style={[styles.emptySub, rtlText]}>
+            {t("pharmacy.onlineOrders.noOrdersMessage")}
           </Text>
         </View>
       ) : (
@@ -190,40 +183,26 @@ export default function OnlineOrders() {
               key={item.id}
               style={styles.card}
               onPress={() => {
-                console.log("OPENING ORDER:", item);
-                console.log("ORDER ID:", item.id);
                 router.push({
                   pathname: "/(pharmacy)/online-order-detail",
-                  params: {
-                    orderId: item.id,
-                  },
+                  params: { orderId: item.id },
                 });
               }}
             >
-              {/* TOP */}
-
               <View style={styles.cardTop}>
                 <View style={styles.avatar}>
                   <Ionicons name="person" size={26} color="#0D9488" />
                 </View>
 
-                <View
-                  style={{
-                    flex: 1,
-                    marginLeft: 12,
-                  }}
-                >
+                <View style={{ flex: 1, marginLeft: 12 }}>
                   <Text style={styles.patientName}>{item.patientName}</Text>
-
                   <Text style={styles.phone}>📞 {item.patientPhone}</Text>
                 </View>
 
                 <View
                   style={[
                     styles.statusBadge,
-                    {
-                      backgroundColor: statusStyle.backgroundColor,
-                    },
+                    { backgroundColor: statusStyle.backgroundColor },
                   ]}
                 >
                   <Text
@@ -233,50 +212,74 @@ export default function OnlineOrders() {
                       fontSize: 12,
                     }}
                   >
-                    {item.status}
+                    {getStatusLabel(item.status)}
                   </Text>
                 </View>
               </View>
 
-              {/* ADDRESS */}
+              {!!orderPayLabel(item) && (
+                <View
+                  style={{
+                    alignSelf: "flex-start",
+                    backgroundColor: orderPayLabel(item)!.bg,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    borderRadius: 12,
+                    marginTop: 10,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: orderPayLabel(item)!.fg,
+                      fontWeight: "800",
+                      fontSize: 11,
+                    }}
+                  >
+                    💳 {orderPayLabel(item)!.label}
+                  </Text>
+                </View>
+              )}
 
               <View style={styles.addressRow}>
                 <Ionicons name="location-outline" size={18} color="#64748B" />
-
                 <Text style={styles.address} numberOfLines={2}>
                   {item.deliveryAddress}
                 </Text>
               </View>
 
-              {/* BOTTOM */}
-
               <View style={styles.bottomRow}>
                 <View>
-                  <Text style={styles.smallLabel}>Medicines</Text>
-
+                  <Text style={[styles.smallLabel, rtlText]}>
+                    {t("pharmacy.onlineOrders.medicines")}
+                  </Text>
                   <Text style={styles.itemCount}>
-                    {item.items?.length || 0} Items
+                    {item.items?.length || 0}{" "}
+                    {t("pharmacy.onlineOrders.items")}
                   </Text>
                 </View>
 
                 <View>
-                  <Text style={styles.smallLabel}>Order Total</Text>
-
+                  <Text style={[styles.smallLabel, rtlText]}>
+                    {t("pharmacy.onlineOrders.orderTotal")}
+                  </Text>
                   <Text style={styles.total}>
-                    Rs {Number(item.total || 0).toFixed(0)}
+                    Rs{" "}
+                    {Number(
+                      item.dispensedTotal ??
+                      item.requestedTotal ??
+                      item.total ??
+                      0,
+                    ).toFixed(0)}
                   </Text>
                 </View>
               </View>
 
-              {/* DATE */}
-
               <Text style={styles.date}>{formatDate(item.createdAt)}</Text>
 
-              {/* OPEN BUTTON */}
-
               <View style={styles.openBtn}>
-                <Text style={styles.openBtnText}>View & Process</Text>
-
+                <Text style={styles.openBtnText}>
+                  {t("pharmacy.onlineOrders.viewProcess")}
+                </Text>
                 <Ionicons name="arrow-forward" size={18} color="#fff" />
               </View>
             </TouchableOpacity>
@@ -284,7 +287,7 @@ export default function OnlineOrders() {
         })
       )}
 
-      <View style={{ height: 60 }} />
+      <View style={{ height: 120 }} />
     </ScrollView>
   );
 }
@@ -294,7 +297,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#EEF5FF",
   },
-
   header: {
     backgroundColor: "#0D9488",
     paddingTop: 55,
@@ -305,27 +307,15 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 28,
     borderBottomRightRadius: 28,
   },
-
-  backBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: "#ffffff30",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-
   headerTitle: {
     color: "#fff",
     fontSize: 22,
     fontWeight: "700",
   },
-
   headerSub: {
     color: "#DBEAFE",
     marginTop: 4,
   },
-
   searchBox: {
     marginHorizontal: 18,
     marginTop: 20,
@@ -337,33 +327,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     elevation: 4,
   },
-
   searchInput: {
     flex: 1,
     marginLeft: 12,
     fontSize: 15,
     color: "#111827",
   },
-
   emptyContainer: {
     alignItems: "center",
     marginTop: 100,
     paddingHorizontal: 30,
   },
-
   emptyTitle: {
     marginTop: 15,
     fontSize: 20,
     fontWeight: "700",
     color: "#334155",
   },
-
   emptySub: {
     marginTop: 8,
     color: "#94A3B8",
     textAlign: "center",
   },
-
   card: {
     backgroundColor: "#fff",
     marginHorizontal: 18,
@@ -372,12 +357,10 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     elevation: 4,
   },
-
   cardTop: {
     flexDirection: "row",
     alignItems: "center",
   },
-
   avatar: {
     width: 52,
     height: 52,
@@ -386,25 +369,21 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-
   patientName: {
     fontSize: 17,
     fontWeight: "700",
     color: "#0F172A",
   },
-
   phone: {
     marginTop: 5,
     color: "#64748B",
     fontSize: 13,
   },
-
   statusBadge: {
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 20,
   },
-
   addressRow: {
     flexDirection: "row",
     marginTop: 16,
@@ -412,7 +391,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: "#F1F5F9",
   },
-
   address: {
     flex: 1,
     marginLeft: 8,
@@ -420,24 +398,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
   },
-
   bottomRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     marginTop: 18,
   },
-
   smallLabel: {
     color: "#94A3B8",
     fontSize: 12,
   },
-
   itemCount: {
     color: "#0F172A",
     fontWeight: "700",
     marginTop: 4,
   },
-
   total: {
     color: "#16A34A",
     fontSize: 17,
@@ -445,13 +419,11 @@ const styles = StyleSheet.create({
     marginTop: 4,
     textAlign: "right",
   },
-
   date: {
     color: "#94A3B8",
     fontSize: 12,
     marginTop: 14,
   },
-
   openBtn: {
     marginTop: 15,
     height: 45,
@@ -461,7 +433,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-
   openBtnText: {
     color: "#fff",
     fontWeight: "700",

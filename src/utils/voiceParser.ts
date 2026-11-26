@@ -1,3 +1,4 @@
+import { appText } from "./appLanguage";
 import { findMedicineInInventory, InventoryMedicine } from "./medicineMatch";
 
 export type ParsedMedicine = {
@@ -192,6 +193,36 @@ export function parseVoice(raw: string, inventory: InventoryMedicine[]): ParsedV
             sec[mk.key] = (sec[mk.key] + " " + text.slice(mk.end, next)).trim();
         });
     }
+    const getVoiceIssueLabel = (issue: string) => {
+        const labels: Record<string, [string, string]> = {
+            "Dawai ka naam nahi mila": [
+                "Medicine name not found",
+                "دوا کا نام نہیں ملا",
+            ],
+            "Inventory mein nahi (phir bhi likh sakte hain)": [
+                "Not in inventory (you can still add it)",
+                "انوینٹری میں موجود نہیں (آپ پھر بھی اسے شامل کر سکتے ہیں)",
+            ],
+            "Out of stock (pharmacy alternative degi)": [
+                "Out of stock (pharmacy will suggest an alternative)",
+                "اسٹاک میں موجود نہیں (فارمیسی متبادل تجویز کرے گی)",
+            ],
+            "Din nahi mile": [
+                "Duration not found",
+                "دوا کے دن درج نہیں کیے گئے",
+            ],
+            "Timing nahi mili": [
+                "Medicine timing not found",
+                "دوا کا وقت درج نہیں کیا گیا",
+            ],
+        };
+
+        const value = labels[issue];
+
+        return value
+            ? appText(value[0], value[1])
+            : issue;
+    };
 
     const medicines = chunkMedicines(sec.medicines)
         .map((c) => parseChunk(c, inventory))
@@ -203,4 +234,9 @@ export function parseVoice(raw: string, inventory: InventoryMedicine[]): ParsedV
         notes: cap(sec.notes),
         medicines,
     };
+
+
+
 }
+
+

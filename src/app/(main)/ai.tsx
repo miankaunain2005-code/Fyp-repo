@@ -1,3 +1,6 @@
+
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useRef, useState } from "react";
 import {
@@ -14,12 +17,15 @@ import {
 export default function AIChatScreen() {
     const flatListRef = useRef<FlatList>(null);
 
+    const { t } = useTranslation();
+    const { isUrdu } = useLanguage();
+
     const [message, setMessage] = useState("");
 
     const [messages, setMessages] = useState([
         {
             id: "1",
-            text: "Hello 👋 I am MediCare AI. How can I help you today?",
+            text: t("aiChat.welcomeMessage"),
             sender: "bot",
         },
     ]);
@@ -38,7 +44,7 @@ export default function AIChatScreen() {
         setTimeout(() => {
             const botMessage = {
                 id: Math.random().toString(),
-                text: "This is demo AI response. OpenAI API will be connected later.",
+                text: t("aiChat.demoResponse"),
                 sender: "bot",
             };
 
@@ -64,6 +70,10 @@ export default function AIChatScreen() {
             <Text
                 style={[
                     styles.messageText,
+                    {
+                        textAlign: isUrdu ? "right" : "left",
+                        writingDirection: isUrdu ? "rtl" : "ltr",
+                    },
                     item.sender === "user" && {
                         color: "#fff",
                     },
@@ -99,8 +109,16 @@ export default function AIChatScreen() {
                         MediCare AI
                     </Text>
 
-                    <Text style={styles.subtitle}>
-                        Online Healthcare Assistant
+                    <Text
+                        style={[
+                            styles.subtitle,
+                            {
+                                textAlign: isUrdu ? "right" : "left",
+                                writingDirection: isUrdu ? "rtl" : "ltr",
+                            },
+                        ]}
+                    >
+                        {t("aiChat.subtitle")}
                     </Text>
                 </View>
             </View>
@@ -128,9 +146,15 @@ export default function AIChatScreen() {
                 <TextInput
                     value={message}
                     onChangeText={setMessage}
-                    placeholder="Ask your health question..."
+                    placeholder={t("aiChat.inputPlaceholder")}
                     placeholderTextColor="#94A3B8"
-                    style={styles.input}
+                    style={[
+                        styles.input,
+                        {
+                            textAlign: isUrdu ? "right" : "left",
+                            writingDirection: isUrdu ? "rtl" : "ltr",
+                        },
+                    ]}
                     multiline
                 />
 
@@ -156,11 +180,15 @@ const styles = StyleSheet.create({
     },
 
     header: {
-        marginTop: 55,
+        backgroundColor: "#0D9488",
+        paddingTop: 55,
+        paddingBottom: 25,
+        gap: 5,
         paddingHorizontal: 20,
         flexDirection: "row",
         alignItems: "center",
-        marginBottom: 10,
+        borderBottomLeftRadius: 25,
+        borderBottomRightRadius: 25,
     },
 
     avatar: {
@@ -176,11 +204,11 @@ const styles = StyleSheet.create({
     title: {
         fontSize: 22,
         fontWeight: "700",
-        color: "#157e75",
+        color: "#fff",
     },
 
     subtitle: {
-        color: "#64748B",
+        color: "#f8fafc",
         marginTop: 2,
     },
 
@@ -216,8 +244,7 @@ const styles = StyleSheet.create({
         paddingVertical: 12,
         borderTopWidth: 1,
         borderTopColor: "#E2E8F0",
-
-        marginBottom: 80, // Tabs ke upar rahega
+        marginBottom: 3,
     },
 
     input: {

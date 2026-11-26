@@ -1,23 +1,35 @@
+
 import GenderPicker from "@/src/components/GenderPicker";
+import LanguageSelector from "@/src/components/LanguageSelector";
 import imagepath from "@/src/constraints/imagepath";
 import { useAuth } from "@/src/context/AuthContext";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { formatDOBInput, formatPhoneInput } from "@/src/utils/inputFormatters";
-import { findMatchingPatientForSignup, verifyActivationCode } from "@/src/utils/patientService";
+import {
+  findMatchingPatientForSignup,
+  verifyActivationCode,
+} from "@/src/utils/patientService";
 import { router } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator, Alert, ImageBackground, ScrollView, StyleSheet,
-  Text, TextInput, TouchableOpacity, View,
+  ActivityIndicator,
+  Alert,
+  ImageBackground,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TextStyle,
+  TouchableOpacity,
+  View
 } from "react-native";
 
+
+
 export default function SignupScreen() {
-  useEffect(() => {
-    Alert.alert(
-      "Before You Sign Up",
-      "Agar aap pehle is hospital se checkup karwa chuke hain, to slip par likha Patient ID aur Activation Code neeche daalein. Isse purani history account mein aa jayegi.\n\nSlip nahi hai? Account bana lein, baad mein Profile se record link kar sakte hain.",
-      [{ text: "Got It" }],
-    );
-  }, []);
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
 
   const { register } = useAuth();
   const busy = useRef(false);
@@ -34,29 +46,52 @@ export default function SignupScreen() {
   const [hospitalPid, setHospitalPid] = useState("");
   const [activationCode, setActivationCode] = useState("");
   const [loading, setLoading] = useState(false);
-
+  const textDirection: TextStyle["writingDirection"] = isUrdu
+    ? "rtl"
+    : "ltr";
   const emailMismatch =
     confirmEmail.length > 0 &&
     email.trim().toLowerCase() !== confirmEmail.trim().toLowerCase();
 
+  useEffect(() => {
+    Alert.alert(
+      t("auth.beforeSignup"),
+      t("auth.beforeSignupMessage"),
+      [{ text: t("auth.gotIt") }],
+    );
+  }, []);
+
   const validateForm = () => {
-    if (!name.trim() || !email.trim() || !confirmEmail.trim() || !password ||
-      !confirmPassword || !phone.trim() || !DOB.trim() || !gender.trim() || !age.trim()) {
-      Alert.alert("Error", "Please fill all fields");
+    if (
+      !name.trim() ||
+      !email.trim() ||
+      !confirmEmail.trim() ||
+      !password ||
+      !confirmPassword ||
+      !phone.trim() ||
+      !DOB.trim() ||
+      !gender.trim() ||
+      !age.trim()
+    ) {
+      Alert.alert(t("common.error"), t("auth.fillAllFields"));
       return false;
     }
+
     if (emailMismatch) {
-      Alert.alert("Error", "Dono email match nahi kar rahi");
+      Alert.alert(t("common.error"), t("auth.bothEmailsMismatch"));
       return false;
     }
+
     if (password !== confirmPassword) {
-      Alert.alert("Error", "Passwords do not match");
+      Alert.alert(t("common.error"), t("auth.passwordsMismatch"));
       return false;
     }
+
     if (password.length < 6) {
-      Alert.alert("Error", "Password must be at least 6 characters");
+      Alert.alert(t("common.error"), t("auth.passwordMinSix"));
       return false;
     }
+
     return true;
   };
 
@@ -66,112 +101,284 @@ export default function SignupScreen() {
 
     const hasPid = hospitalPid.trim().length > 0;
     const hasCode = activationCode.trim().length > 0;
+
     if (hasPid !== hasCode) {
-      Alert.alert("Incomplete", "Patient ID aur Activation Code dono daalein, ya dono khali chhor dein.");
+      Alert.alert(
+        t("auth.incomplete"),
+        t("auth.patientIdCodeBoth"),
+      );
       return;
     }
 
     busy.current = true;
     setLoading(true);
+
     try {
       let linkId: string | null = null;
       let note = "";
 
       if (hasPid) {
         const ok = await verifyActivationCode(hospitalPid, activationCode);
+
         if (!ok) {
-          Alert.alert("Code Galat", "Patient ID ya Activation Code galat hai, ya pehle use ho chuka hai. Reception se naya code le sakte hain.");
+          Alert.alert(
+            t("auth.invalidCode"),
+            t("auth.invalidCodeMessage"),
+          );
           return;
         }
+
         linkId = hospitalPid.trim().toUpperCase();
-        note = `Aap ka purana record (${linkId}) account se jur gaya hai.\n\n`;
+        note = t("auth.recordConnected");
       } else {
-        const match = await findMatchingPatientForSignup(name, DOB, gender, phone);
+        const match = await findMatchingPatientForSignup(
+          name,
+          DOB,
+          gender,
+          phone,
+        );
+
         if (match) {
-          // Popup: user decide kare
           const goBack = await new Promise<boolean>((resolve) =>
             Alert.alert(
-              "Purana Record Mila 📋",
+              t("auth.previousRecordFound"),
               match.linkedUserId
-                ? `Is naam ka record (${match.patientId}) pehle se kisi app account se linked hai.\n\nNaya account ban sakta hai, lekin purani history nahi dikhegi.`
-                : `Aap ne pehle hospital mein checkup karwaya hai (${match.patientId}).\n\nHistory chahiye to slip se Patient ID aur Activation Code daalein. Warna naya account ban jayega, aur baad mein Profile se record link kar sakte hain.`,
+                ? t("auth.linkedRecordMessage")
+                : t("auth.previousCheckupMessage"),
               [
-                { text: "Code Daalta Hoon", onPress: () => resolve(true) },
-                { text: "Naya Account Banao", onPress: () => resolve(false) },
+                {
+                  text: t("auth.enterCode"),
+                  onPress: () => resolve(true),
+                },
+                {
+                  text: t("auth.createNewAccount"),
+                  onPress: () => resolve(false),
+                },
               ],
               { cancelable: false },
             ),
           );
+
           if (goBack) return;
         }
       }
 
-      await register(name, email, password, phone, DOB, gender, age, linkId, linkId ? activationCode.trim() : undefined);
+      await register(
+        name,
+        email,
+        password,
+        phone,
+        DOB,
+        gender,
+        age,
+        linkId,
+        linkId ? activationCode.trim() : undefined,
+      );
 
-      Alert.alert("Account Ban Gaya ✅", `${note}Verification link ${email.trim()} par bheja gaya hai. Link click karke aage barhein.`);
+      Alert.alert(
+        t("auth.accountCreated"),
+        `${note}${t("auth.verificationSent")} ${email.trim()}. ${t("auth.clickLinkContinue")}`,
+      );
+
       router.replace("/(auth)/verify-email");
     } catch (error: any) {
       console.log("SIGNUP ERROR:", error?.code, error?.message);
+
       const msg =
-        error?.code === "auth/email-already-in-use" ? "Is email se account pehle se hai. Login ya Forgot Password use karein."
-          : error?.code === "auth/invalid-email" ? "Email sahi format mein likhein."
-            : error?.message || "Something went wrong";
-      Alert.alert("Signup Failed", msg);
+        error?.code === "auth/email-already-in-use"
+          ? t("auth.emailAlreadyExists")
+          : error?.code === "auth/invalid-email"
+            ? t("auth.invalidEmail")
+            : error?.message || t("auth.somethingWrong");
+
+      Alert.alert(t("auth.signupFailed"), msg);
     } finally {
       busy.current = false;
       setLoading(false);
     }
   };
 
+  const inputStyle = {
+    writingDirection: textDirection,
+    textAlign: isUrdu ? "right" as const : "left" as const,
+  };
+
   return (
     <ImageBackground source={imagepath.background} style={styles.bg}>
       <View style={styles.overlay} />
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", paddingVertical: 40 }} keyboardShouldPersistTaps="handled">
+      <LanguageSelector />
+
+      <ScrollView
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "center",
+          paddingVertical: 40,
+        }}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.card}>
           <Text style={styles.logo}>🤖 MediCare AI</Text>
-          <Text style={styles.subtitle}>Smart OPD & Pharmacy System</Text>
 
-          <TextInput placeholder="Full Name" placeholderTextColor="#fff" value={name} onChangeText={setName} style={styles.input} />
-          <TextInput placeholder="Email" placeholderTextColor="#fff" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" style={styles.input} />
-          <TextInput placeholder="Confirm Email" placeholderTextColor="#fff" value={confirmEmail} onChangeText={setConfirmEmail} keyboardType="email-address" autoCapitalize="none" style={styles.input} />
+          <Text style={styles.subtitle}>
+            {t("auth.loginSubtitle")}
+          </Text>
+
+          <TextInput
+            placeholder={t("auth.fullName")}
+            placeholderTextColor="#fff"
+            value={name}
+            onChangeText={setName}
+            style={[styles.input, inputStyle]}
+          />
+
+          <TextInput
+            placeholder={t("auth.email")}
+            placeholderTextColor="#fff"
+            value={email}
+            onChangeText={setEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            style={[styles.input, { writingDirection: "ltr" }]}
+          />
+
+          <TextInput
+            placeholder={t("auth.confirmEmail")}
+            placeholderTextColor="#fff"
+            value={confirmEmail}
+            onChangeText={setConfirmEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            style={[styles.input, { writingDirection: "ltr" }]}
+          />
+
           {emailMismatch && (
-            <Text style={{ color: "#FCA5A5", marginTop: -6, marginBottom: 10, fontSize: 12 }}>
-              ❌ Dono email match nahi kar rahi
+            <Text
+              style={[
+                {
+                  color: "#FCA5A5",
+                  marginTop: -6,
+                  marginBottom: 10,
+                  fontSize: 12,
+                },
+                inputStyle,
+              ]}
+            >
+              ❌ {t("auth.emailMismatch")}
             </Text>
           )}
-          <TextInput placeholder="Phone (03XX-XXXXXXX)"
+
+          <TextInput
+            placeholder={t("auth.phone")}
             placeholderTextColor="#fff"
-            value={phone} onChangeText={(t) =>
-              setPhone(formatPhoneInput(t))}
+            value={phone}
+            onChangeText={(value) => setPhone(formatPhoneInput(value))}
             keyboardType="number-pad"
             maxLength={12}
-            style={styles.input} />
-          <TextInput placeholder="Date of Birth (DD-MM-YYYY)" placeholderTextColor="#fff" value={DOB} onChangeText={(t) => setDOB(formatDOBInput(t))} keyboardType="number-pad" maxLength={10} style={styles.input} />
+            style={[styles.input, { writingDirection: "ltr" }]}
+          />
+
+          <TextInput
+            placeholder={t("auth.dateOfBirth")}
+            placeholderTextColor="#fff"
+            value={DOB}
+            onChangeText={(value) => setDOB(formatDOBInput(value))}
+            keyboardType="number-pad"
+            maxLength={10}
+            style={[styles.input, { writingDirection: "ltr" }]}
+          />
+
           <GenderPicker dark value={gender} onChange={setGender} />
-          <TextInput placeholder="Age" placeholderTextColor="#fff" value={age} onChangeText={setAge} keyboardType="number-pad" style={styles.input} />
-          <TextInput placeholder="Password" placeholderTextColor="#fff" value={password} onChangeText={setPassword} secureTextEntry style={styles.input} />
-          <TextInput placeholder="Confirm Password" placeholderTextColor="#fff" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry style={styles.input} />
 
-          <Text style={{ color: "#ddd", marginTop: 6, marginBottom: 8, fontSize: 12 }}>
-            Pehle hospital aaye the? Slip wali details daalein (optional)
+          <TextInput
+            placeholder={t("auth.age")}
+            placeholderTextColor="#fff"
+            value={age}
+            onChangeText={setAge}
+            keyboardType="number-pad"
+            style={[styles.input, { writingDirection: "ltr" }]}
+          />
+
+          <TextInput
+            placeholder={t("auth.password")}
+            placeholderTextColor="#fff"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            style={[styles.input, { writingDirection: "ltr" }]}
+          />
+
+          <TextInput
+            placeholder={t("auth.confirmPassword")}
+            placeholderTextColor="#fff"
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            secureTextEntry
+            style={[styles.input, { writingDirection: "ltr" }]}
+          />
+
+          <Text
+            style={[
+              {
+                color: "#ddd",
+                marginTop: 6,
+                marginBottom: 8,
+                fontSize: 12,
+              },
+              inputStyle,
+            ]}
+          >
+            {t("auth.hospitalVisitQuestion")}
           </Text>
-          <TextInput placeholder="Patient ID (e.g. P-000012)" placeholderTextColor="#fff" value={hospitalPid} onChangeText={setHospitalPid} autoCapitalize="characters" style={styles.input} />
-          <TextInput placeholder="Activation Code (6 digit)" placeholderTextColor="#fff" value={activationCode} onChangeText={setActivationCode} keyboardType="number-pad" maxLength={6} style={styles.input} />
 
-          <TouchableOpacity style={styles.button} onPress={handleSignup} disabled={loading}>
-            {loading ? <ActivityIndicator color="#0D9488" /> : <Text style={styles.btnText}>Create Account</Text>}
+          <TextInput
+            placeholder={t("auth.patientId")}
+            placeholderTextColor="#fff"
+            value={hospitalPid}
+            onChangeText={setHospitalPid}
+            autoCapitalize="characters"
+            style={[styles.input, { writingDirection: "ltr" }]}
+          />
+
+          <TextInput
+            placeholder={t("auth.activationCode")}
+            placeholderTextColor="#fff"
+            value={activationCode}
+            onChangeText={setActivationCode}
+            keyboardType="number-pad"
+            maxLength={6}
+            style={[styles.input, { writingDirection: "ltr" }]}
+          />
+
+          <TouchableOpacity
+            style={styles.button}
+            onPress={handleSignup}
+            disabled={loading}
+          >
+            {loading ? (
+              <ActivityIndicator color="#0D9488" />
+            ) : (
+              <Text style={styles.btnText}>
+                {t("auth.signup")}
+              </Text>
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity onPress={() => router.push("/login")}>
-            <Text style={styles.link}>Already have an account? Login</Text>
+            <Text style={styles.link}>
+              {t("auth.alreadyHaveAccount")}
+            </Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
     </ImageBackground>
   );
 }
+
 const styles = StyleSheet.create({
-  bg: { flex: 1, justifyContent: "center" },
+  bg: {
+    flex: 1,
+    justifyContent: "center",
+  },
   overlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(0,0,0,0.55)",
@@ -182,7 +389,12 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     backgroundColor: "rgba(255,255,255,0.12)",
   },
-  logo: { fontSize: 30, color: "#fff", fontWeight: "700", textAlign: "center" },
+  logo: {
+    fontSize: 30,
+    color: "#fff",
+    fontWeight: "700",
+    textAlign: "center",
+  },
   subtitle: {
     color: "#ddd",
     textAlign: "center",
@@ -208,84 +420,9 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontSize: 16,
   },
-  link: { color: "#ddd", textAlign: "center", marginTop: 18 },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.6)",
-    justifyContent: "center",
-    alignItems: "center",
-    paddingHorizontal: 24,
-  },
-  otpCard: {
-    width: "100%",
-    maxWidth: 360,
-    backgroundColor: "#fff",
-    borderRadius: 24,
-    padding: 28,
-    alignItems: "center",
-    shadowColor: "#000",
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 10,
-  },
-  otpCloseBtn: {
-    position: "absolute",
-    top: 16,
-    right: 16,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: "#F1F5F9",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  otpCloseText: { color: "#64748B", fontSize: 15, fontWeight: "700" },
-  otpIconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: "#EFF6FF",
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 16,
-    marginTop: 8,
-  },
-  otpTitle: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: "#0F172A",
-    marginBottom: 8,
-  },
-  otpSubtitle: {
-    fontSize: 14,
-    color: "#64748B",
+  link: {
+    color: "#ddd",
     textAlign: "center",
-    lineHeight: 20,
-    marginBottom: 22,
+    marginTop: 18,
   },
-  otpInput: {
-    width: "100%",
-    height: 58,
-    borderWidth: 1.5,
-    borderColor: "#CBD5E1",
-    borderRadius: 14,
-    textAlign: "center",
-    fontSize: 24,
-    fontWeight: "800",
-    letterSpacing: 10,
-    color: "#0F172A",
-    backgroundColor: "#F8FAFC",
-    marginBottom: 18,
-  },
-  otpVerifyBtn: {
-    width: "100%",
-    height: 52,
-    backgroundColor: "#2563EB",
-    borderRadius: 14,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  otpVerifyText: { color: "#fff", fontWeight: "700", fontSize: 15 },
-  otpResendText: { color: "#2563EB", fontWeight: "600", fontSize: 13 },
 });

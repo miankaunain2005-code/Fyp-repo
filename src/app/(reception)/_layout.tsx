@@ -1,70 +1,93 @@
+
+import AppTabBar from "@/src/components/AppTabBar";
+import { db } from "@/src/config/firebaseConfig";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { Ionicons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { useEffect, useState } from "react";
 
 export default function ReceptionLayout() {
+  const [unread, setUnread] = useState(0);
+  const { t } = useTranslation();
+
+  useEffect(() => {
+    const q = query(
+      collection(db, "notifications"),
+      where("toRole", "==", "reception"),
+      where("status", "==", "new"),
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (s) => setUnread(s.size),
+      (e) => console.log("[reception-badge]", e.code),
+    );
+
+    return unsub;
+  }, []);
+
   return (
     <Tabs
-      screenOptions={{
-        headerShown: true,
-        tabBarActiveBackgroundColor: "#0D9488",
-        tabBarActiveTintColor: "#fff",
-        tabBarInactiveTintColor: "#94A3B8",
-        tabBarStyle: {
-          position: "absolute",
-          bottom: 15,
-          left: 15,
-          right: 15,
-          height: 70,
-          borderRadius: 20,
-          paddingTop: 10,
-          paddingBottom: 10,
-          backgroundColor: "#fff",
-        },
-      }}
+      backBehavior="history"
+      screenOptions={{ headerShown: false }}
+      tabBar={(props) => <AppTabBar {...props} accent="#0D9488" />}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: "Home",
+          title: t("navigation.home"),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="home" size={size} color={color} />
           ),
         }}
-      />{" "}
+      />
+
       <Tabs.Screen
         name="appointments"
         options={{
-          title: "Appointments",
+          title: t("navigation.appointments"),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="calendar" size={size} color={color} />
           ),
         }}
       />
+
       <Tabs.Screen
         name="book-appointment"
         options={{
-          title: "Book Appointment",
+          title: t("reception.booking.book"),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="add-circle" size={size} color={color} />
           ),
         }}
       />
+
       <Tabs.Screen
         name="profile"
         options={{
-          title: "Profile",
+          title: t("navigation.profile"),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="person" size={size} color={color} />
           ),
         }}
       />
+
       <Tabs.Screen
         name="patient-code"
         options={{
-          title: "PatientCode",
+          title: t("reception.patientCode.title"),
           href: null,
         }}
-      ></Tabs.Screen>
+      />
+
+      <Tabs.Screen
+        name="notifications"
+        options={{
+          title: t("reception.notifications.title"),
+          href: null,
+        }}
+      />
     </Tabs>
   );
 }

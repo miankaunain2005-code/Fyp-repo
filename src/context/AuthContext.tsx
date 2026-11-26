@@ -2,8 +2,9 @@ import {
   createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification,
   signInWithEmailAndPassword, signOut, User,
 } from "firebase/auth";
-import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
-import React, { createContext, useContext, useEffect, useState } from "react";
+import { deleteField, doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import { Alert } from "react-native";
 import { auth, db } from "../config/firebaseConfig";
 import { normalizeDigits } from "../utils/inputFormatters";
 import { createPatient, generatePatientId, linkPatientToUser } from "../utils/patientService";
@@ -16,6 +17,8 @@ type AuthContextType = {
   role: Role;
   profile: any;
   loading: boolean;
+  emailPromptSkipped: boolean;
+  skipEmailPrompt: () => void;
   login: (email: string, password: string) => Promise<void>;
   register: (
     name: string, email: string, password: string, phone: string,
@@ -33,6 +36,21 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [profile, setProfile] = useState<any>(null);
   const [role, setRole] = useState<Role>(null);
   const [loading, setLoading] = useState(true);
+  const [emailPromptSkipped, setEmailPromptSkipped] = useState(false);
+  const loginBusy = useRef(false);
+
+  // Account band (deactivate ya delete)
+  const blockUser = async (showAlert: boolean) => {
+    try { await signOut(auth); } catch { }
+    storage.remove("user");
+    setUser(null);
+    setRole(null);
+    setProfile(null);
+    setEmailPromptSkipped(false);
+    if (showAlert) {
+      Alert.alert("Account Band", "Aap ka account admin ne band kar diya hai. Admin se rabta karein.");
+    }
+  };
 
   useEffect(() => {
     const cached = storage.getString("user");
@@ -43,11 +61,35 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
-      setUser(firebaseUser);
       if (firebaseUser) {
         try {
-          const snap = await getDoc(doc(db, "users", firebaseUser.uid));
-          const d = snap.data();
+          const ref = doc(db, "users", firebaseUser.uid);
+          const snap = await getDoc(ref);
+          let d: any = snap.data();
+
+          if (d?.active === false || d?.deleted === true) {
+            await blockUser(!loginBusy.current);
+            setLoading(false);
+            return;
+          }
+
+          // Email badal chuki ho (staff ne link click kiya) to record mein bhi update
+          const authEmail = (firebaseUser.email || "").toLowerCase();
+          if (d && authEmail && String(d.email || "").toLowerCase() !== authEmail) {
+            const patch: any = { email: authEmail };
+            if (String(d.pendingEmail || "").toLowerCase() === authEmail) {
+              patch.pendingEmail = deleteField();
+              patch.pendingEmailBy = deleteField();
+              patch.pendingEmailAt = deleteField();
+            }
+            await updateDoc(ref, patch).catch((e) => console.log("EMAIL SYNC:", e?.code));
+            d = { ...d, email: authEmail };
+            if (patch.pendingEmail) {
+              delete d.pendingEmail; delete d.pendingEmailBy; delete d.pendingEmailAt;
+            }
+          }
+
+          setUser(firebaseUser);
           setRole((d?.role as Role) ?? null);
           setProfile(d ?? null);
           storage.set("user", JSON.stringify({
@@ -55,9 +97,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             role: d?.role, patientId: d?.patientId,
           }));
         } catch (e) {
+          setUser(firebaseUser);
           console.log("AUTH PROFILE LOAD ERROR:", e);
         }
       } else {
+        setUser(null);
         storage.remove("user");
         setRole(null);
         setProfile(null);
@@ -67,22 +111,54 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return unsub;
   }, []);
 
+  // Profile live: deactivate/delete par foran logout, admin ki email request live
+  useEffect(() => {
+    if (!user?.uid) return;
+    const unsub = onSnapshot(
+      doc(db, "users", user.uid),
+      (snap) => {
+        const d = snap.data();
+        if (!d) return;
+        if (d.active === false || d.deleted === true) {
+          blockUser(!loginBusy.current);
+          return;
+        }
+        setProfile(d);
+        setRole((d.role as Role) ?? null);
+      },
+      (e) => console.log("PROFILE LISTEN:", e?.code),
+    );
+    return unsub;
+  }, [user?.uid]);
+
   const refreshProfile = async () => {
     if (!auth.currentUser) return;
     const snap = await getDoc(doc(db, "users", auth.currentUser.uid));
-    setProfile(snap.data() ?? null);
+    setProfile(snap.data() ? { ...snap.data() } : null);
   };
 
   const login = async (email: string, password: string) => {
-    const res = await signInWithEmailAndPassword(auth, email, password);
-    const snap = await getDoc(doc(db, "users", res.user.uid));
-    const d = snap.data();
-    setRole((d?.role as Role) ?? null);
-    setProfile(d ?? null);
-    storage.set("user", JSON.stringify({
-      uid: res.user.uid, email: res.user.email, role: d?.role, patientId: d?.patientId,
-    }));
-    setUser(res.user);
+    loginBusy.current = true;
+    setEmailPromptSkipped(false);
+    try {
+      const res = await signInWithEmailAndPassword(auth, email, password);
+      const snap = await getDoc(doc(db, "users", res.user.uid));
+      const d = snap.data();
+
+      if (d?.active === false || d?.deleted === true) {
+        await signOut(auth);
+        throw new Error("Aap ka account band kar diya gaya hai. Admin se rabta karein.");
+      }
+
+      setRole((d?.role as Role) ?? null);
+      setProfile(d ?? null);
+      storage.set("user", JSON.stringify({
+        uid: res.user.uid, email: res.user.email, role: d?.role, patientId: d?.patientId,
+      }));
+      setUser(res.user);
+    } finally {
+      loginBusy.current = false;
+    }
   };
 
   const register = async (
@@ -112,11 +188,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       await setDoc(doc(db, "users", res.user.uid), {
         uid: res.user.uid, name, phone: cleanPhone, email: cleanEmail,
         role: "patient", patientId,
-        recordLinked: withCode, // false = baad mein profile se link kar sakta hai
+        recordLinked: withCode,
         createdAt: serverTimestamp(),
       });
     } catch (e) {
-      await res.user.delete().catch(() => { }); // adha bana account saaf
+      await res.user.delete().catch(() => { });
       throw e;
     }
 
@@ -139,11 +215,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setUser(null);
     setRole(null);
     setProfile(null);
+    setEmailPromptSkipped(false);
   };
+
+  const skipEmailPrompt = () => setEmailPromptSkipped(true);
 
   return (
     <AuthContext.Provider
-      value={{ user, role, loading, profile, login, register, logout, refreshProfile }}
+      value={{
+        user, role, loading, profile, emailPromptSkipped, skipEmailPrompt,
+        login, register, logout, refreshProfile,
+      }}
     >
       {children}
     </AuthContext.Provider>

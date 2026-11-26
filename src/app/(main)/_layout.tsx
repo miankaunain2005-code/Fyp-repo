@@ -1,25 +1,18 @@
+import AppTabBar from "@/src/components/AppTabBar";
+import { useAuth } from "@/src/context/AuthContext";
+import { useUnread } from "@/src/hooks/useUnread";
 import { Ionicons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
-
+// MainLayout() ke andar, return se pehle:
 export default function MainLayout() {
+
+  const { user } = useAuth();
+  const unread = useUnread({ uid: user?.uid });
   return (
     <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: "#0D9488",
-        tabBarInactiveTintColor: "#94A3B8",
-        tabBarStyle: {
-          position: "absolute",
-          bottom: 15,
-          left: 15,
-          right: 15,
-          height: 70,
-          borderRadius: 20,
-          paddingTop: 10,
-          paddingBottom: 10,
-          backgroundColor: "#fff",
-        },
-      }}
+      backBehavior="history"
+      screenOptions={{ headerShown: false }}
+      tabBar={(props) => <AppTabBar {...props} accent="#0D9488" />}
     >
       <Tabs.Screen
         name="index"
@@ -51,6 +44,7 @@ export default function MainLayout() {
         }}
       />
 
+
       <Tabs.Screen
         name="profile"
         options={{
@@ -69,6 +63,9 @@ export default function MainLayout() {
       <Tabs.Screen name="order-from-prescription" options={{ href: null }} />
       <Tabs.Screen name="ai" options={{ href: null }} />
       <Tabs.Screen name="order-success" options={{ href: null }} />
+      <Tabs.Screen name="my-orders" options={{ href: null }} />
+      <Tabs.Screen name="pharmacy-info" options={{ href: null }} />
+      <Tabs.Screen name="lab-info" options={{ href: null }} />
       <Tabs.Screen name="pharmacy" options={{ href: null }} />
       <Tabs.Screen name="prescription-details" options={{ href: null }} />
       <Tabs.Screen name="prescriptionhistory" options={{ href: null }} />
@@ -76,6 +73,9 @@ export default function MainLayout() {
       <Tabs.Screen name="lab-reports" options={{ href: null }} />
       <Tabs.Screen name="lab-report-details" options={{ href: null }} />
       <Tabs.Screen name="lab-bill-details" options={{ href: null }} />
+      <Tabs.Screen name="lab-tests" options={{ href: null }} />
+      <Tabs.Screen name="notifications" options={{ href: null }} />
+
     </Tabs>
   );
 }

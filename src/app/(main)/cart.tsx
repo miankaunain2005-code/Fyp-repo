@@ -1,5 +1,10 @@
+
+import BackButton from "@/src/components/BackButton";
 import { db } from "@/src/config/firebaseConfig";
+import { COLORS, RADIUS } from "@/src/constants/theme";
 import { useAuth } from "@/src/context/AuthContext";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { useFocusEffect } from "@react-navigation/native";
 import { router } from "expo-router";
 import {
@@ -25,6 +30,13 @@ import {
 
 export default function CartScreen() {
   const { user } = useAuth();
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const textDirection = isUrdu
+    ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+    : {};
+
   const [cart, setCart] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -57,29 +69,19 @@ export default function CartScreen() {
     }, []),
   );
 
-  //  FIX: maxQty param add kiya. Agar item prescription se aaya hai
-  // (maxQuantity field set hai) to us limit se aage quantity nahi badhegi.
-  // Agar maxQty undefined hai (pharmacy.tsx se general add hua item),
-  // to koi limit nahi lagti.
   const increaseQty = async (
     id: string,
     currentQty: number,
     maxQty?: number,
   ) => {
-    // if (maxQty && currentQty >= maxQty) {
-    //     Alert.alert(
-    //         "Limit Reached",
-    //         `Add Med According to priscription  ${maxQty} quantity allow hai.`
-    //     );
-    //     return;
-    // }
-
     const newQty = currentQty + 1;
+
     setCart((prev) =>
       prev.map((item) =>
         item.id === id ? { ...item, quantity: newQty } : item,
       ),
     );
+
     try {
       await updateDoc(doc(db, "cart", id), { quantity: newQty });
     } catch (error) {
@@ -89,12 +91,15 @@ export default function CartScreen() {
 
   const decreaseQty = async (id: string, currentQty: number) => {
     if (currentQty <= 1) return;
+
     const newQty = currentQty - 1;
+
     setCart((prev) =>
       prev.map((item) =>
         item.id === id ? { ...item, quantity: newQty } : item,
       ),
     );
+
     try {
       await updateDoc(doc(db, "cart", id), { quantity: newQty });
     } catch (error) {
@@ -115,9 +120,10 @@ export default function CartScreen() {
     (sum, item) => sum + Number(item.price) * item.quantity,
     0,
   );
-  // Typing ke waqt sirf local state update — turant Firestore call nahi
+
   const handleQtyInputChange = (id: string, text: string) => {
-    const numeric = text.replace(/[^0-9]/g, ""); // sirf numbers allow
+    const numeric = text.replace(/[^0-9]/g, "");
+
     setCart((prev) =>
       prev.map((item) =>
         item.id === id ? { ...item, quantity: numeric } : item,
@@ -125,19 +131,17 @@ export default function CartScreen() {
     );
   };
 
-  // Typing khatam hone par (blur) validate karke Firestore mein save
   const commitQty = async (id: string, rawValue: any, maxQty?: number) => {
     let qty = parseInt(String(rawValue), 10);
 
     if (isNaN(qty) || qty < 1) {
-      qty = 1; // khali ya invalid chorne par default 1
+      qty = 1;
     }
 
-    // Prescription-linked item hai to prescribed quantity se zyada allow nahi
     if (maxQty && qty > maxQty) {
       Alert.alert(
-        "Limit Reached",
-        `Doctor prescribed quantity is ${maxQty}. You cannot order more than that.`,
+        t("cart.limitReached"),
+        t("cart.prescribedLimit").replace("{maxQty}", String(maxQty)),
       );
       qty = maxQty;
     }
@@ -156,19 +160,19 @@ export default function CartScreen() {
   const renderItem = ({ item }: any) => (
     <View style={styles.card}>
       <View style={{ flex: 1 }}>
-        <Text style={styles.name}>{item.name}</Text>
-        <Text style={styles.salt}>{item.salt}</Text>
-        <Text style={styles.price}>Rs {item.price * item.quantity}</Text>
-        {/* agar prescription-linked item hai to limit dikhado
-                {item.maxQuantity ? (
-                    <Text style={styles.limitText}>
-                        Prescribed limit: {item.maxQuantity}
-                    </Text>
-                ) : null} */}
+        <Text style={[styles.name, textDirection]}>{item.name}</Text>
+        <Text style={[styles.salt, textDirection]}>{item.salt}</Text>
+        <Text style={styles.price}>
+          Rs {item.price * item.quantity}
+        </Text>
       </View>
+
       <View style={styles.right}>
         <View style={styles.qtyInputContainer}>
-          <Text style={styles.qtyInputLabel}>Qty</Text>
+          <Text style={[styles.qtyInputLabel, textDirection]}>
+            {t("cart.quantity")}
+          </Text>
+
           <TextInput
             keyboardType="number-pad"
             value={String(item.quantity)}
@@ -178,15 +182,21 @@ export default function CartScreen() {
             }
             style={styles.qtyInput}
           />
+
           {item.maxQuantity ? (
-            <Text style={styles.maxQtyHint}>Max: {item.maxQuantity}</Text>
+            <Text style={styles.maxQtyHint}>
+              {t("cart.max")}: {item.maxQuantity}
+            </Text>
           ) : null}
         </View>
+
         <TouchableOpacity
           style={styles.removeBtn}
           onPress={() => removeItem(item.id)}
         >
-          <Text style={{ color: "#fff", fontWeight: "700" }}>Remove</Text>
+          <Text style={{ color: "#fff", fontWeight: "700" }}>
+            {t("cart.remove")}
+          </Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -202,10 +212,18 @@ export default function CartScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.header}>🛒 My Cart</Text>
+      <View style={styles.header}>
+        <BackButton />
+        <Text style={[styles.headerTitle, textDirection]}>
+          🛒 {t("cart.title")}
+        </Text>
+      </View>
+
       {cart.length === 0 ? (
         <View style={styles.center}>
-          <Text style={{ fontSize: 20, fontWeight: "700" }}>Cart Empty</Text>
+          <Text style={[styles.emptyText, textDirection]}>
+            {t("cart.empty")}
+          </Text>
         </View>
       ) : (
         <>
@@ -214,48 +232,85 @@ export default function CartScreen() {
             renderItem={renderItem}
             keyExtractor={(item) => item.id}
           />
+
           <View style={styles.totalBox}>
-            <Text style={{ fontSize: 18, fontWeight: "700" }}>Total</Text>
-            <Text style={{ fontSize: 22, fontWeight: "800", color: "#2563EB" }}>
+            <Text style={[styles.totalLabel, textDirection]}>
+              {t("cart.total")}
+            </Text>
+
+            <Text style={styles.totalAmount}>
               Rs {total}
             </Text>
           </View>
+
           <TouchableOpacity
             style={styles.checkoutBtn}
             onPress={() => router.push("/(main)/checkout")}
           >
             <Text style={{ color: "#fff", fontSize: 18, fontWeight: "700" }}>
-              Checkout
+              {t("cart.checkout")}
             </Text>
           </TouchableOpacity>
         </>
       )}
+
+      <View style={{ height: 120 }} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#EEF5FF", padding: 15 },
-  header: { fontSize: 28, fontWeight: "800", marginBottom: 15 },
+  container: { flex: 1, backgroundColor: COLORS.background },
+
+  header: {
+    backgroundColor: "#0D9488",
+    paddingTop: 55,
+    gap: 10,
+    paddingBottom: 25,
+    paddingHorizontal: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
+  },
+
+  headerTitle: {
+    color: "#fff",
+    fontSize: 22,
+    fontWeight: "700",
+  },
+
+  headerSub: {
+    color: "#DBEAFE",
+    marginTop: 4,
+  },
+
   card: {
-    backgroundColor: "#fff",
-    borderRadius: 15,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 15,
-    marginBottom: 12,
+    margin: 10,
     flexDirection: "row",
     justifyContent: "space-between",
   },
+
   name: { fontSize: 18, fontWeight: "700" },
   salt: { color: "#666", marginTop: 5 },
   price: { marginTop: 8, color: "#0D9488", fontWeight: "700" },
+
   limitText: {
     marginTop: 4,
     color: "#F59E0B",
     fontSize: 12,
     fontWeight: "600",
   },
+
   right: { alignItems: "center" },
+
   qtyContainer: { flexDirection: "row", alignItems: "center" },
+
   qtyBtn: {
     width: 35,
     height: 35,
@@ -264,8 +319,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 8,
   },
-  qtyText: { color: "#fff", fontSize: 20, fontWeight: "700" },
+
+  qtyText: { color: COLORS.surface, fontSize: 20, fontWeight: "700" },
   qtyValue: { marginHorizontal: 12, fontSize: 18, fontWeight: "700" },
+
   removeBtn: {
     marginTop: 10,
     backgroundColor: "#EF4444",
@@ -273,14 +330,26 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 8,
   },
+
   totalBox: {
-    backgroundColor: "#fff",
     padding: 18,
-    borderRadius: 15,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     flexDirection: "row",
     justifyContent: "space-between",
     marginTop: 10,
   },
+
+  totalLabel: { fontSize: 18, fontWeight: "700" },
+
+  totalAmount: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: "#2563EB",
+  },
+
   checkoutBtn: {
     backgroundColor: "#22C55E",
     padding: 16,
@@ -289,15 +358,21 @@ const styles = StyleSheet.create({
     marginTop: 15,
     marginBottom: 80,
   },
+
   center: { flex: 1, justifyContent: "center", alignItems: "center" },
+
+  emptyText: { fontSize: 20, fontWeight: "700" },
+
   qtyInputContainer: {
     alignItems: "center",
   },
+
   qtyInputLabel: {
     fontSize: 11,
     color: "#94A3B8",
     marginBottom: 4,
   },
+
   qtyInput: {
     width: 60,
     height: 42,
@@ -309,6 +384,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     backgroundColor: "#F8FAFC",
   },
+
   maxQtyHint: {
     fontSize: 10,
     color: "#F59E0B",

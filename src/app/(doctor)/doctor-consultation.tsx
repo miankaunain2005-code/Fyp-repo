@@ -1,8 +1,21 @@
+
+import VoicePrescriptionModal from "@/src/components/VoicePrescriptionModal";
+import { db } from "@/src/config/firebaseConfig";
 import { useAuth } from "@/src/context/AuthContext";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
+import {
+    createLabOrder,
+    getLabTests,
+    orderTotal,
+    toOrderTest,
+} from "@/src/utils/labService";
 import {
     getMedicineSuggestions,
     InventoryMedicine,
 } from "@/src/utils/medicineMatch";
+import { notify } from "@/src/utils/notificationService";
+import { ParsedVoice } from "@/src/utils/voiceParser";
 import { router, useLocalSearchParams } from "expo-router";
 import {
     addDoc,
@@ -24,52 +37,47 @@ import {
     View,
 } from "react-native";
 
-import VoicePrescriptionModal from "@/src/components/VoicePrescriptionModal";
-import { db } from "@/src/config/firebaseConfig";
-import { createLabOrder, getLabTests, orderTotal, toOrderTest } from "@/src/utils/labService";
-import { ParsedVoice } from "@/src/utils/voiceParser";
-// Medicine Type
-
 type Medicine = {
     medicineName: string;
     dosage: string;
     quantity: string;
     duration: string;
     instructions: string;
-
     morning: boolean;
     afternoon: boolean;
     night: boolean;
 };
 
 export default function ConsultationScreen() {
-    // Route Params
     const {
         appointmentId,
         patientId,
         userId,
-
         patientName,
         age,
         gender,
         phone,
-
         token,
         date,
         time,
-
         doctorId,
         doctorName,
         doctorEmail,
     } = useLocalSearchParams();
-    console.log("DOCTOR NAME RECEIVED:", doctorName);
-    console.log("DOCTOR ID RECEIVED:", doctorId);
 
-    // Consultation
     const { user } = useAuth();
+    const { t } = useTranslation();
+    const { isUrdu } = useLanguage();
+
     const busy = useRef(false);
     const [saving, setSaving] = useState(false);
 
+    const rtlText = isUrdu
+        ? {
+            writingDirection: "rtl" as const,
+            textAlign: "right" as const,
+        }
+        : {};
 
     const [labCatalog, setLabCatalog] = useState<any[]>([]);
     const [labPicked, setLabPicked] = useState<string[]>([]);
@@ -77,20 +85,60 @@ export default function ConsultationScreen() {
     const [labOpen, setLabOpen] = useState(false);
 
     useEffect(() => {
-        getLabTests().then(setLabCatalog).catch((e) => console.log("[lab-catalog]", e));
+        getLabTests()
+            .then(setLabCatalog)
+            .catch((e) => console.log("[lab-catalog]", e));
     }, []);
-    const [symptoms, setSymptoms] = useState("");
 
+    const [symptoms, setSymptoms] = useState("");
     const [diagnosis, setDiagnosis] = useState("");
     const [notes, setNotes] = useState("");
     const [voiceOpen, setVoiceOpen] = useState(false);
 
+    const [inventoryMedicines, setInventoryMedicines] = useState<
+        InventoryMedicine[]
+    >([]);
+    const [suggestions, setSuggestions] = useState<InventoryMedicine[]>([]);
+    const [showSuggestions, setShowSuggestions] = useState(false);
+    const [medicineName, setMedicineName] = useState("");
+
+    const [dosage, setDosage] = useState("");
+    const [quantity, setQuantity] = useState("");
+    const [duration, setDuration] = useState("");
+    const [instructions, setInstructions] = useState("");
+
+    const [morning, setMorning] = useState(false);
+    const [afternoon, setAfternoon] = useState(false);
+    const [night, setNight] = useState(false);
+
+    const [medicines, setMedicines] = useState<Medicine[]>([]);
+
+    useEffect(() => {
+        const loadInventory = async () => {
+            try {
+                const snap = await getDocs(collection(db, "medicines"));
+                const data = snap.docs.map((d) => ({
+                    id: d.id,
+                    ...d.data(),
+                })) as InventoryMedicine[];
+
+                setInventoryMedicines(data);
+            } catch (error) {
+                console.log("Failed to load medicine inventory:", error);
+            }
+        };
+
+        loadInventory();
+    }, []);
+
     const applyVoice = (p: ParsedVoice) => {
         const join = (old: string, add: string) =>
             !add ? old : old.trim() ? old.trim() + "\n" + add : add;
+
         setSymptoms((o) => join(o, p.symptoms));
         setDiagnosis((o) => join(o, p.diagnosis));
         setNotes((o) => join(o, p.notes));
+
         if (p.medicines.length) {
             setMedicines((prev) => [
                 ...prev,
@@ -107,18 +155,16 @@ export default function ConsultationScreen() {
             ]);
         }
     };
-    // Medicine Form
-    const [inventoryMedicines, setInventoryMedicines] = useState<
-        InventoryMedicine[]
-    >([]);
-    const [suggestions, setSuggestions] = useState<InventoryMedicine[]>([]);
-    const [showSuggestions, setShowSuggestions] = useState(false);
-    const [medicineName, setMedicineName] = useState("");
+
     const handleMedicineNameChange = (text: string) => {
         setMedicineName(text);
 
         if (text.trim().length >= 2) {
-            const matches = getMedicineSuggestions(text, inventoryMedicines, 6);
+            const matches = getMedicineSuggestions(
+                text,
+                inventoryMedicines,
+                6,
+            );
             setSuggestions(matches);
             setShowSuggestions(matches.length > 0);
         } else {
@@ -130,35 +176,7 @@ export default function ConsultationScreen() {
         setMedicineName(medicine.name);
         setShowSuggestions(false);
     };
-    const [dosage, setDosage] = useState("");
-    const [quantity, setQuantity] = useState("");
-    const [duration, setDuration] = useState("");
-    const [instructions, setInstructions] = useState("");
-    // Timing
 
-    const [morning, setMorning] = useState(false);
-    const [afternoon, setAfternoon] = useState(false);
-    const [night, setNight] = useState(false);
-
-    // Medicines
-
-    const [medicines, setMedicines] = useState<Medicine[]>([]);
-    // Add Medicine
-    useEffect(() => {
-        const loadInventory = async () => {
-            try {
-                const snap = await getDocs(collection(db, "medicines"));
-                const data = snap.docs.map((d) => ({
-                    id: d.id,
-                    ...d.data(),
-                })) as InventoryMedicine[];
-                setInventoryMedicines(data);
-            } catch (error) {
-                console.log("Failed to load medicine inventory:", error);
-            }
-        };
-        loadInventory();
-    }, []);
     const addMedicine = () => {
         if (
             !medicineName.trim() ||
@@ -166,7 +184,10 @@ export default function ConsultationScreen() {
             !quantity.trim() ||
             !duration.trim()
         ) {
-            Alert.alert("Required", "Please fill all medicine details.");
+            Alert.alert(
+                t("doctor.consultation.required"),
+                t("doctor.consultation.fillMedicine"),
+            );
             return;
         }
 
@@ -180,10 +201,9 @@ export default function ConsultationScreen() {
             afternoon,
             night,
         };
-        //ya previos med b store rekhy ga agr add medcine krty to
+
         setMedicines((prev) => [...prev, newMedicine]);
 
-        // Clear Form
         setMedicineName("");
         setDosage("");
         setQuantity("");
@@ -195,28 +215,34 @@ export default function ConsultationScreen() {
         setNight(false);
     };
 
-    // Remove Medicine
-
     const removeMedicine = (index: number) => {
-        //filter array ma kuch item rekhny or kuch remove krny k lia huta
         setMedicines((prev) => prev.filter((_, i) => i !== index));
     };
-
-    // Save Prescription
 
     const savePrescription = async () => {
         if (busy.current) return;
 
         if (!symptoms.trim()) {
-            Alert.alert("Required", "Please enter symptoms.");
+            Alert.alert(
+                t("doctor.consultation.required"),
+                t("doctor.consultation.enterSymptoms"),
+            );
             return;
         }
+
         if (!diagnosis.trim()) {
-            Alert.alert("Required", "Please enter diagnosis.");
+            Alert.alert(
+                t("doctor.consultation.required"),
+                t("doctor.consultation.enterDiagnosis"),
+            );
             return;
         }
+
         if (medicines.length === 0) {
-            Alert.alert("Required", "Please add at least one medicine.");
+            Alert.alert(
+                t("doctor.consultation.required"),
+                t("doctor.consultation.addAtLeastOne"),
+            );
             return;
         }
 
@@ -224,7 +250,20 @@ export default function ConsultationScreen() {
         setSaving(true);
 
         try {
-            await addDoc(collection(db, "prescriptions"), {
+            const patientUid = String(userId || "");
+            const hasPatientUid =
+                !!patientUid &&
+                patientUid !== "null" &&
+                patientUid !== "undefined";
+
+            const pickedTests = labCatalog
+                .filter((test) => labPicked.includes(test.id))
+                .map(toOrderTest);
+
+            const hasLab =
+                pickedTests.length > 0 || labNotes.trim().length > 0;
+
+            const rxRef = await addDoc(collection(db, "prescriptions"), {
                 appointmentId,
                 patientId,
                 userId: userId || "",
@@ -239,6 +278,14 @@ export default function ConsultationScreen() {
                 diagnosis,
                 notes,
                 medicines,
+                labTests: pickedTests.map((test) => ({
+                    testId: test.testId,
+                    name: test.name,
+                    price: test.price,
+                })),
+                labNotes: labNotes.trim(),
+                labOrderId: "",
+                labOrderNo: "",
                 doctorId: doctorId || user?.uid || "",
                 doctorName:
                     doctorName ||
@@ -250,21 +297,20 @@ export default function ConsultationScreen() {
                 dispensedAtPharmacy: false,
                 createdAt: serverTimestamp(),
             });
-            const pickedTests = labCatalog
-                .filter((t) => labPicked.includes(t.id))
-                .map(toOrderTest);
 
-            if (pickedTests.length > 0 || labNotes.trim()) {
-                await createLabOrder({
+            if (hasLab) {
+                const lo = await createLabOrder({
                     patientId: String(patientId || ""),
-                    userId: String(userId || ""),
+                    userId: hasPatientUid ? patientUid : "",
                     patientName: String(patientName || ""),
                     phone: String(phone || ""),
                     gender: String(gender || ""),
                     age: String(age || ""),
                     DOB: "",
                     doctorId: user?.uid || "",
-                    doctorName: String(doctorName || user?.displayName || "Doctor"),
+                    doctorName: String(
+                        doctorName || user?.displayName || "Doctor",
+                    ),
                     source: "doctor",
                     requestedNotes: labNotes.trim(),
                     tests: pickedTests,
@@ -274,243 +320,284 @@ export default function ConsultationScreen() {
                     remarks: "",
                     appointmentId: String(appointmentId || ""),
                 });
-            }
-            if (appointmentId) {
-                await updateDoc(doc(db, "appointments", appointmentId as string), {
-                    status: "Completed",
-                    consultationCompleted: true,
+
+                await updateDoc(rxRef, {
+                    labOrderId: lo.id,
+                    labOrderNo: lo.orderNo,
                 });
+
+                await notify(
+                    {
+                        patientName: String(patientName || ""),
+                        patientId: String(patientId || ""),
+                        phone: String(phone || ""),
+                        toRole: "lab",
+                        title: "Doctor ne lab test likhe",
+                        body: `${patientName} • ${pickedTests.length} tests • Dr. ${doctorName}`,
+                        refType: "labOrder",
+                        refId: lo.id,
+                    },
+                    user?.uid || "",
+                );
             }
 
-            Alert.alert("Success", "Prescription submitted successfully.", [
-                {
-                    text: "OK",
-                    onPress: () => router.replace("/(doctor)"),
-                },
-            ]);;
+            if (hasPatientUid) {
+                await notify(
+                    {
+                        toUid: patientUid,
+                        title: "Nayi prescription 💊",
+                        body: `Dr. ${doctorName} ne aap ki prescription likhi hai${hasLab ? " aur lab tests bhi likhe hain" : ""}.`,
+                        refType: "prescription",
+                        refId: rxRef.id,
+                    },
+                    user?.uid || "",
+                );
+            }
+
+            if (appointmentId) {
+                await updateDoc(
+                    doc(db, "appointments", appointmentId as string),
+                    {
+                        status: "Completed",
+                        consultationCompleted: true,
+                    },
+                );
+            }
+
+            Alert.alert(
+                t("doctor.consultation.success"),
+                t("doctor.consultation.submitted"),
+                [
+                    {
+                        text: t("doctor.consultation.ok"),
+                        onPress: () => router.replace("/(doctor)"),
+                    },
+                ],
+            );
         } catch (error) {
             console.log(error);
-            Alert.alert("Error", "Failed to submit prescription.");
-            busy.current = false; // error par dobara try karne dein
+            Alert.alert(
+                t("doctor.consultation.error"),
+                t("doctor.consultation.submitFailed"),
+            );
+            busy.current = false;
             setSaving(false);
         }
     };
+
+    const labelStyle = [styles.label, rtlText];
+    const inputTitleStyle = [styles.inputTitle, rtlText];
+
     return (
         <View style={styles.container}>
-            {/*  HEADER  */}
-
             <View style={styles.header}>
-                <Text style={styles.headerTitle}>🩺 Consultation</Text>
-
-                <Text style={styles.headerSubTitle}>Doctor Prescription Panel</Text>
+                <Text style={[styles.headerTitle, rtlText]}>
+                    🩺 {t("doctor.consultation.title")}
+                </Text>
+                <Text style={[styles.headerSubTitle, rtlText]}>
+                    {t("doctor.consultation.subtitle")}
+                </Text>
             </View>
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={{
-                    paddingBottom: 130,
-                }}
+                contentContainerStyle={{ paddingBottom: 130 }}
             >
-                {/*  PATIENT CARD  */}
-
                 <View style={styles.patientCard}>
-                    <Text style={styles.cardHeading}>👤 Patient Information</Text>
+                    <Text style={[styles.cardHeading, rtlText]}>
+                        👤 {t("doctor.consultation.patientInformation")}
+                    </Text>
 
-                    <View style={styles.infoRow}>
-                        <Text style={styles.label}>Name</Text>
-                        <Text style={styles.value}>{patientName}</Text>
-                    </View>
-
-                    <View style={styles.infoRow}>
-                        <Text style={styles.label}>Token</Text>
-                        <Text style={styles.value}>#{token}</Text>
-                    </View>
-
-                    <View style={styles.infoRow}>
-                        <Text style={styles.label}>Patient ID</Text>
-
-                        <Text style={styles.value}>{patientId}</Text>
-                    </View>
-
-                    <View style={styles.infoRow}>
-                        <Text style={styles.label}>Age</Text>
-                        <Text style={styles.value}>{age}</Text>
-                    </View>
-
-                    <View style={styles.infoRow}>
-                        <Text style={styles.label}>Gender</Text>
-                        <Text style={styles.value}>{gender}</Text>
-                    </View>
-
-                    <View style={styles.infoRow}>
-                        <Text style={styles.label}>Phone</Text>
-                        <Text style={styles.value}>{phone}</Text>
-                    </View>
-
-                    <View style={styles.infoRow}>
-                        <Text style={styles.label}>Appointment</Text>
-                        <Text style={styles.value}>
-                            {date} | {time}
-                        </Text>
-                    </View>
+                    {[
+                        [t("doctor.consultation.name"), patientName],
+                        [t("doctor.consultation.token"), `#${token}`],
+                        [t("doctor.consultation.patientId"), patientId],
+                        [t("doctor.consultation.age"), age],
+                        [t("doctor.consultation.gender"), gender],
+                        [t("doctor.consultation.phone"), phone],
+                        [
+                            t("doctor.consultation.appointment"),
+                            `${date} | ${time}`,
+                        ],
+                    ].map(([label, value], index) => (
+                        <View style={styles.infoRow} key={index}>
+                            <Text style={labelStyle}>{label}</Text>
+                            <Text style={styles.value}>{value}</Text>
+                        </View>
+                    ))}
                 </View>
 
-                {/*  CONSULTATION  */}
-
                 <View style={styles.sectionCard}>
-                    <Text style={styles.cardHeading}>🩺 Consultation</Text>
+                    <Text style={[styles.cardHeading, rtlText]}>
+                        🩺 {t("doctor.consultation.title")}
+                    </Text>
 
-                    <Text style={styles.inputTitle}>Symptoms</Text>
-
+                    <Text style={inputTitleStyle}>
+                        {t("doctor.consultation.symptoms")}
+                    </Text>
                     <TextInput
                         value={symptoms}
                         onChangeText={setSymptoms}
-                        placeholder="Enter patient symptoms..."
+                        placeholder={t(
+                            "doctor.consultation.symptomsPlaceholder",
+                        )}
                         multiline
-                        style={styles.textArea}
+                        style={[styles.textArea, rtlText]}
                     />
 
-                    <Text style={styles.inputTitle}>Diagnosis</Text>
-
+                    <Text style={inputTitleStyle}>
+                        {t("doctor.consultation.diagnosis")}
+                    </Text>
                     <TextInput
                         value={diagnosis}
                         onChangeText={setDiagnosis}
-                        placeholder="Enter diagnosis..."
+                        placeholder={t(
+                            "doctor.consultation.diagnosisPlaceholder",
+                        )}
                         multiline
-                        style={styles.textArea}
+                        style={[styles.textArea, rtlText]}
                     />
 
-                    <Text style={styles.inputTitle}>Clinical Notes</Text>
-
+                    <Text style={inputTitleStyle}>
+                        {t("doctor.consultation.clinicalNotes")}
+                    </Text>
                     <TextInput
                         value={notes}
                         onChangeText={setNotes}
-                        placeholder="Doctor notes..."
+                        placeholder={t(
+                            "doctor.consultation.notesPlaceholder",
+                        )}
                         multiline
-                        style={styles.textArea}
+                        style={[styles.textArea, rtlText]}
                     />
                 </View>
 
-                {/*  PRESCRIPTION  */}
-
                 <View style={styles.sectionCard}>
-                    <Text style={styles.cardHeading}>💊 Prescription</Text>
+                    <Text style={[styles.cardHeading, rtlText]}>
+                        💊 {t("doctor.consultation.prescription")}
+                    </Text>
 
-                    <Text style={styles.inputTitle}>Medicine Name</Text>
+                    <Text style={inputTitleStyle}>
+                        {t("doctor.consultation.medicineName")}
+                    </Text>
                     <TextInput
-                        placeholder="e.g. Panadol"
+                        placeholder={t(
+                            "doctor.consultation.medicinePlaceholder",
+                        )}
                         value={medicineName}
                         onChangeText={handleMedicineNameChange}
                         onFocus={() => {
-                            if (suggestions.length > 0) setShowSuggestions(true);
+                            if (suggestions.length > 0) {
+                                setShowSuggestions(true);
+                            }
                         }}
                         style={styles.input}
                     />
 
                     {showSuggestions && (
-                        <View
-                            style={{
-                                backgroundColor: "#fff",
-                                borderRadius: 10,
-                                borderWidth: 1,
-                                borderColor: "#E5E7EB",
-                                marginTop: -8,
-                                marginBottom: 10,
-                                maxHeight: 220,
-                                overflow: "hidden",
-                            }}
-                        >
+                        <View style={styles.suggestionsBox}>
                             {suggestions.map((item) => (
                                 <TouchableOpacity
                                     key={item.id}
                                     onPress={() => selectSuggestion(item)}
-                                    style={{
-                                        padding: 12,
-                                        borderBottomWidth: 1,
-                                        borderBottomColor: "#F3F4F6",
-                                        flexDirection: "row",
-                                        justifyContent: "space-between",
-                                        alignItems: "center",
-                                    }}
+                                    style={styles.suggestionItem}
                                 >
                                     <View>
-                                        <Text style={{ fontWeight: "700", color: "#111827" }}>
+                                        <Text style={styles.suggestionName}>
                                             {item.name}
                                         </Text>
-                                        <Text style={{ color: "#6B7280", fontSize: 12 }}>
+                                        <Text style={styles.suggestionStrength}>
                                             {item.strength || ""}
                                         </Text>
                                     </View>
+
                                     <Text
-                                        style={{
-                                            color: (item.stock || 0) > 0 ? "#16A34A" : "#DC2626",
-                                            fontWeight: "700",
-                                            fontSize: 12,
-                                        }}
+                                        style={[
+                                            styles.stockText,
+                                            {
+                                                color:
+                                                    (item.stock || 0) > 0
+                                                        ? "#16A34A"
+                                                        : "#DC2626",
+                                            },
+                                        ]}
                                     >
-                                        {(item.stock || 0) > 0 ? "In Stock" : "Out of Stock"}
+                                        {(item.stock || 0) > 0
+                                            ? t("doctor.consultation.inStock")
+                                            : t("doctor.consultation.outOfStock")}
                                     </Text>
                                 </TouchableOpacity>
                             ))}
 
-                            <View style={{ padding: 10, backgroundColor: "#F9FAFB" }}>
-                                <Text
-                                    style={{
-                                        color: "#9CA3AF",
-                                        fontSize: 12,
-                                        textAlign: "center",
-                                    }}
-                                >
-                                    Not in the list? Keep typing to prescribe manually.
+                            <View style={styles.suggestionFooter}>
+                                <Text style={styles.suggestionFooterText}>
+                                    {t(
+                                        "doctor.consultation.manualMedicine",
+                                    )}
                                 </Text>
                             </View>
                         </View>
                     )}
 
-                    <Text style={styles.inputTitle}>Dosage</Text>
-
+                    <Text style={inputTitleStyle}>
+                        {t("doctor.consultation.dosage")}
+                    </Text>
                     <TextInput
-                        placeholder="e.g. 500 mg"
+                        placeholder={t(
+                            "doctor.consultation.dosagePlaceholder",
+                        )}
                         value={dosage}
                         onChangeText={setDosage}
                         style={styles.input}
                     />
 
-                    <Text style={styles.inputTitle}>Quantity</Text>
-
+                    <Text style={inputTitleStyle}>
+                        {t("doctor.consultation.quantity")}
+                    </Text>
                     <TextInput
-                        placeholder="e.g. 2 Tablets"
+                        placeholder={t(
+                            "doctor.consultation.quantityPlaceholder",
+                        )}
                         value={quantity}
                         onChangeText={setQuantity}
                         style={styles.input}
                     />
 
-                    <Text style={styles.inputTitle}>Duration</Text>
-
+                    <Text style={inputTitleStyle}>
+                        {t("doctor.consultation.duration")}
+                    </Text>
                     <TextInput
-                        placeholder="e.g. 5 Days"
+                        placeholder={t(
+                            "doctor.consultation.durationPlaceholder",
+                        )}
                         value={duration}
                         onChangeText={setDuration}
                         style={styles.input}
                     />
 
-                    <Text style={styles.inputTitle}>Instructions</Text>
-
+                    <Text style={inputTitleStyle}>
+                        {t("doctor.consultation.instructions")}
+                    </Text>
                     <TextInput
-                        placeholder="e.g. After Meal"
+                        placeholder={t(
+                            "doctor.consultation.instructionsPlaceholder",
+                        )}
                         value={instructions}
                         onChangeText={setInstructions}
                         multiline
-                        style={styles.textArea}
+                        style={[styles.textArea, rtlText]}
                     />
 
-                    {/* Timing */}
-
-                    <Text style={styles.inputTitle}>Timing</Text>
+                    <Text style={inputTitleStyle}>
+                        {t("doctor.consultation.timing")}
+                    </Text>
 
                     <View style={styles.timingRow}>
                         <TouchableOpacity
-                            style={[styles.timeButton, morning && styles.timeButtonActive]}
+                            style={[
+                                styles.timeButton,
+                                morning && styles.timeButtonActive,
+                            ]}
                             onPress={() => setMorning(!morning)}
                         >
                             <Text
@@ -519,12 +606,15 @@ export default function ConsultationScreen() {
                                     morning && styles.timeButtonTextActive,
                                 ]}
                             >
-                                🌞 Morning
+                                🌞 {t("doctor.consultation.morning")}
                             </Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
-                            style={[styles.timeButton, afternoon && styles.timeButtonActive]}
+                            style={[
+                                styles.timeButton,
+                                afternoon && styles.timeButtonActive,
+                            ]}
                             onPress={() => setAfternoon(!afternoon)}
                         >
                             <Text
@@ -533,12 +623,15 @@ export default function ConsultationScreen() {
                                     afternoon && styles.timeButtonTextActive,
                                 ]}
                             >
-                                ☀ Afternoon
+                                ☀ {t("doctor.consultation.afternoon")}
                             </Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
-                            style={[styles.timeButton, night && styles.timeButtonActive]}
+                            style={[
+                                styles.timeButton,
+                                night && styles.timeButtonActive,
+                            ]}
                             onPress={() => setNight(!night)}
                         >
                             <Text
@@ -547,7 +640,7 @@ export default function ConsultationScreen() {
                                     night && styles.timeButtonTextActive,
                                 ]}
                             >
-                                🌙 Night
+                                🌙 {t("doctor.consultation.night")}
                             </Text>
                         </TouchableOpacity>
                     </View>
@@ -556,46 +649,55 @@ export default function ConsultationScreen() {
                         style={styles.addMedicineButton}
                         onPress={addMedicine}
                     >
-                        <Text style={styles.addMedicineText}>➕ Add Medicine</Text>
+                        <Text style={styles.addMedicineText}>
+                            ➕ {t("doctor.consultation.addMedicine")}
+                        </Text>
                     </TouchableOpacity>
                 </View>
 
-                {/*  ADDED MEDICINES  */}
-
                 <View style={styles.sectionCard}>
-                    <Text style={styles.cardHeading}>💊 Added Medicines</Text>
+                    <Text style={[styles.cardHeading, rtlText]}>
+                        💊 {t("doctor.consultation.addedMedicines")}
+                    </Text>
 
                     {medicines.length === 0 ? (
-                        <Text style={styles.emptyText}>No medicines added yet.</Text>
+                        <Text style={[styles.emptyText, rtlText]}>
+                            {t("doctor.consultation.noMedicines")}
+                        </Text>
                     ) : (
-                        //Ye array ke har item par ek baar chalta hai.
                         medicines.map((item, index) => (
-                            <View
-                                key={index} //index store krta h
-                                style={styles.medicineCard}
-                            >
+                            <View key={index} style={styles.medicineCard}>
                                 <Text style={styles.medicineName}>
                                     💊 {item.medicineName}
                                 </Text>
 
-                                <Text style={styles.medicineInfo}>Dosage : {item.dosage}</Text>
-
                                 <Text style={styles.medicineInfo}>
-                                    Quantity : {item.quantity}
+                                    {t("doctor.consultation.dosage")} :{" "}
+                                    {item.dosage}
                                 </Text>
-
                                 <Text style={styles.medicineInfo}>
-                                    Duration : {item.duration}
+                                    {t("doctor.consultation.quantity")} :{" "}
+                                    {item.quantity}
                                 </Text>
-
                                 <Text style={styles.medicineInfo}>
-                                    Instructions : {item.instructions}
+                                    {t("doctor.consultation.duration")} :{" "}
+                                    {item.duration}
                                 </Text>
-
                                 <Text style={styles.medicineInfo}>
-                                    Timing :{item.morning ? " 🌞 Morning" : ""}
-                                    {item.afternoon ? " ☀ Afternoon" : ""}
-                                    {item.night ? " 🌙 Night" : ""}
+                                    {t("doctor.consultation.instructions")} :{" "}
+                                    {item.instructions}
+                                </Text>
+                                <Text style={styles.medicineInfo}>
+                                    {t("doctor.consultation.timing")} :
+                                    {item.morning
+                                        ? ` 🌞 ${t("doctor.consultation.morning")}`
+                                        : ""}
+                                    {item.afternoon
+                                        ? ` ☀ ${t("doctor.consultation.afternoon")}`
+                                        : ""}
+                                    {item.night
+                                        ? ` 🌙 ${t("doctor.consultation.night")}`
+                                        : ""}
                                 </Text>
 
                                 <TouchableOpacity
@@ -603,90 +705,132 @@ export default function ConsultationScreen() {
                                     onPress={() => removeMedicine(index)}
                                 >
                                     <Text style={styles.deleteButtonText}>
-                                        🗑 Remove Medicine
+                                        🗑{" "}
+                                        {t("doctor.consultation.removeMedicine")}
                                     </Text>
                                 </TouchableOpacity>
                             </View>
                         ))
                     )}
                 </View>
+
                 <View style={styles.sectionCard}>
                     <TouchableOpacity
                         onPress={() => setLabOpen(!labOpen)}
-                        style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}
+                        style={styles.labHeader}
                     >
-                        <Text style={styles.cardHeading}>
-                            🧪 Lab Tests (optional){labPicked.length ? `  •  ${labPicked.length} selected` : ""}
+                        <Text
+                            style={[
+                                styles.cardHeading,
+                                { marginBottom: 0 },
+                                rtlText,
+                            ]}
+                        >
+                            🧪 {t("doctor.consultation.labTests")}
+                            {labPicked.length
+                                ? `  •  ${labPicked.length} ${t("doctor.consultation.selected")}`
+                                : ""}
                         </Text>
-                        <Text style={{ fontSize: 18 }}>{labOpen ? "▲" : "▼"}</Text>
+                        <Text style={{ fontSize: 18 }}>
+                            {labOpen ? "▲" : "▼"}
+                        </Text>
                     </TouchableOpacity>
 
                     {labOpen && (
                         <>
                             {labCatalog.length === 0 && (
-                                <Text style={styles.emptyText}>Catalog abhi khali hai. Neeche notes mein likh dein.</Text>
+                                <Text style={[styles.emptyText, rtlText]}>
+                                    {t("doctor.consultation.emptyCatalog")}
+                                </Text>
                             )}
-                            {labCatalog.map((t) => {
-                                const on = labPicked.includes(t.id);
+
+                            {labCatalog.map((test) => {
+                                const on = labPicked.includes(test.id);
+
                                 return (
                                     <TouchableOpacity
-                                        key={t.id}
+                                        key={test.id}
                                         onPress={() =>
-                                            setLabPicked((p) => (on ? p.filter((x) => x !== t.id) : [...p, t.id]))
+                                            setLabPicked((p) =>
+                                                on
+                                                    ? p.filter(
+                                                        (x) => x !== test.id,
+                                                    )
+                                                    : [...p, test.id],
+                                            )
                                         }
-                                        style={[styles.timeButton, { marginBottom: 8, flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14 }, on && styles.timeButtonActive]}
+                                        style={[
+                                            styles.labTestButton,
+                                            on && styles.timeButtonActive,
+                                        ]}
                                     >
-                                        <Text style={[styles.timeButtonText, on && styles.timeButtonTextActive]}>
-                                            {on ? "✅ " : "⬜ "}{t.name}
+                                        <Text
+                                            style={[
+                                                styles.timeButtonText,
+                                                on &&
+                                                styles.timeButtonTextActive,
+                                            ]}
+                                        >
+                                            {on ? "✅ " : "⬜ "}
+                                            {test.name}
                                         </Text>
                                     </TouchableOpacity>
                                 );
                             })}
-                            <Text style={styles.inputTitle}>Lab ke liye notes</Text>
+
+                            <Text style={inputTitleStyle}>
+                                {t("doctor.consultation.labNotes")}
+                            </Text>
                             <TextInput
                                 value={labNotes}
                                 onChangeText={setLabNotes}
-                                placeholder="e.g. CBC, Dengue NS1, fasting sample"
+                                placeholder={t(
+                                    "doctor.consultation.labNotesPlaceholder",
+                                )}
                                 multiline
-                                style={styles.textArea}
+                                style={[styles.textArea, rtlText]}
                             />
                         </>
                     )}
                 </View>
-                {/*  AI VOICE ASSISTANT  */}
 
                 <View style={styles.voiceCard}>
-                    <Text style={styles.voiceTitle}>🎤 AI Voice Assistant</Text>
+                    <Text style={[styles.voiceTitle, rtlText]}>
+                        🎤 {t("doctor.consultation.voiceAssistant")}
+                    </Text>
 
-                    <Text style={styles.voiceDescription}>
-                        Speak the complete prescription. AI will automatically fill: •
-                        Symptoms • Diagnosis • Medicines • Dosage • Quantity • Duration •
-                        Timing
+                    <Text style={[styles.voiceDescription, rtlText]}>
+                        {t("doctor.consultation.voiceDescription")}
                     </Text>
 
                     <TouchableOpacity
                         style={styles.voiceButton}
-                        onPress={() =>
-                            setVoiceOpen(true)
-                        }
+                        onPress={() => setVoiceOpen(true)}
                     >
-                        <Text style={styles.voiceButtonText}>🎙 Start Recording</Text>
+                        <Text style={styles.voiceButtonText}>
+                            🎙 {t("doctor.consultation.startRecording")}
+                        </Text>
                     </TouchableOpacity>
                 </View>
 
-                {/*  PART 5  */}
                 <TouchableOpacity
-                    style={[styles.submitButton, saving && { opacity: 0.6 }]}
+                    style={[
+                        styles.submitButton,
+                        saving && { opacity: 0.6 },
+                    ]}
                     onPress={savePrescription}
                     disabled={saving}
                 >
                     {saving ? (
                         <ActivityIndicator color="#0D9488" />
                     ) : (
-                        <Text style={styles.submitButtonText}>✅ Submit Prescription</Text>
+                        <Text style={styles.submitButtonText}>
+                            ✅ {t("doctor.consultation.submit")}
+                        </Text>
                     )}
                 </TouchableOpacity>
             </ScrollView>
+
             <VoicePrescriptionModal
                 visible={voiceOpen}
                 onClose={() => setVoiceOpen(false)}
@@ -696,12 +840,12 @@ export default function ConsultationScreen() {
         </View>
     );
 }
+
 const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: "#F4F7FC",
     },
-
     header: {
         backgroundColor: "#0D9488",
         paddingTop: 55,
@@ -710,19 +854,16 @@ const styles = StyleSheet.create({
         borderBottomLeftRadius: 25,
         borderBottomRightRadius: 25,
     },
-
     headerTitle: {
         color: "#fff",
         fontSize: 24,
         fontWeight: "700",
     },
-
     headerSubTitle: {
         color: "#E5E7EB",
         marginTop: 5,
         fontSize: 15,
     },
-
     patientCard: {
         backgroundColor: "#fff",
         margin: 15,
@@ -730,7 +871,6 @@ const styles = StyleSheet.create({
         padding: 15,
         elevation: 3,
     },
-
     sectionCard: {
         backgroundColor: "#fff",
         marginHorizontal: 15,
@@ -739,37 +879,31 @@ const styles = StyleSheet.create({
         padding: 15,
         elevation: 3,
     },
-
     cardHeading: {
         fontSize: 18,
         fontWeight: "700",
         marginBottom: 15,
         color: "#1F2937",
     },
-
     infoRow: {
         flexDirection: "row",
         justifyContent: "space-between",
         marginBottom: 10,
     },
-
     label: {
         color: "#6B7280",
         fontWeight: "600",
     },
-
     value: {
         color: "#111827",
         fontWeight: "700",
     },
-
     inputTitle: {
         marginTop: 10,
         marginBottom: 5,
         fontWeight: "600",
         color: "#374151",
     },
-
     input: {
         borderWidth: 1,
         borderColor: "#E5E7EB",
@@ -777,7 +911,6 @@ const styles = StyleSheet.create({
         padding: 12,
         backgroundColor: "#fff",
     },
-
     textArea: {
         borderWidth: 1,
         borderColor: "#E5E7EB",
@@ -787,13 +920,11 @@ const styles = StyleSheet.create({
         textAlignVertical: "top",
         backgroundColor: "#fff",
     },
-
     timingRow: {
         flexDirection: "row",
         justifyContent: "space-between",
         marginTop: 15,
     },
-
     timeButton: {
         flex: 1,
         marginHorizontal: 3,
@@ -803,21 +934,17 @@ const styles = StyleSheet.create({
         borderColor: "#D1D5DB",
         alignItems: "center",
     },
-
     timeButtonActive: {
         backgroundColor: "#0D9488",
     },
-
     timeButtonText: {
         color: "#374151",
         fontWeight: "600",
         fontSize: 13,
     },
-
     timeButtonTextActive: {
         color: "#fff",
     },
-
     addMedicineButton: {
         backgroundColor: "#0D9488",
         marginTop: 20,
@@ -825,19 +952,16 @@ const styles = StyleSheet.create({
         borderRadius: 10,
         alignItems: "center",
     },
-
     addMedicineText: {
         color: "#fff",
         fontWeight: "700",
         fontSize: 16,
     },
-
     emptyText: {
         color: "#6B7280",
         textAlign: "center",
         paddingVertical: 20,
     },
-
     medicineCard: {
         backgroundColor: "#F9FAFB",
         borderRadius: 12,
@@ -846,19 +970,16 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: "#E5E7EB",
     },
-
     medicineName: {
         fontWeight: "700",
         fontSize: 16,
         marginBottom: 8,
         color: "#111827",
     },
-
     medicineInfo: {
         color: "#4B5563",
         marginBottom: 4,
     },
-
     deleteButton: {
         backgroundColor: "#EF4444",
         marginTop: 12,
@@ -866,12 +987,10 @@ const styles = StyleSheet.create({
         borderRadius: 8,
         alignItems: "center",
     },
-
     deleteButtonText: {
         color: "#fff",
         fontWeight: "700",
     },
-
     voiceCard: {
         backgroundColor: "#EEF4FF",
         marginHorizontal: 15,
@@ -881,19 +1000,16 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: "#BFDBFE",
     },
-
     voiceTitle: {
         fontSize: 18,
         fontWeight: "700",
         color: "#1E40AF",
     },
-
     voiceDescription: {
         marginTop: 10,
         color: "#374151",
         lineHeight: 22,
     },
-
     voiceButton: {
         backgroundColor: "#DC2626",
         marginTop: 18,
@@ -901,13 +1017,11 @@ const styles = StyleSheet.create({
         borderRadius: 10,
         alignItems: "center",
     },
-
     voiceButtonText: {
         color: "#fff",
         fontWeight: "700",
         fontSize: 16,
     },
-
     submitButton: {
         backgroundColor: "#16A34A",
         marginHorizontal: 15,
@@ -916,10 +1030,64 @@ const styles = StyleSheet.create({
         borderRadius: 12,
         alignItems: "center",
     },
-
     submitButtonText: {
         color: "#fff",
         fontSize: 18,
         fontWeight: "700",
+    },
+    suggestionsBox: {
+        backgroundColor: "#fff",
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: "#E5E7EB",
+        marginTop: -8,
+        marginBottom: 10,
+        maxHeight: 220,
+        overflow: "hidden",
+    },
+    suggestionItem: {
+        padding: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: "#F3F4F6",
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+    },
+    suggestionName: {
+        fontWeight: "700",
+        color: "#111827",
+    },
+    suggestionStrength: {
+        color: "#6B7280",
+        fontSize: 12,
+    },
+    stockText: {
+        fontWeight: "700",
+        fontSize: 12,
+    },
+    suggestionFooter: {
+        padding: 10,
+        backgroundColor: "#F9FAFB",
+    },
+    suggestionFooterText: {
+        color: "#9CA3AF",
+        fontSize: 12,
+        textAlign: "center",
+    },
+    labHeader: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+    },
+    labTestButton: {
+        marginBottom: 8,
+        flexDirection: "row",
+        justifyContent: "space-between",
+        paddingHorizontal: 14,
+        padding: 10,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: "#D1D5DB",
+        alignItems: "center",
     },
 });

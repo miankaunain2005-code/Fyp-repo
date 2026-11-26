@@ -1,12 +1,15 @@
 import SideDrawer from "@/src/components/SideDrawer";
 import { db } from "@/src/config/firebaseConfig";
+import { COLORS, RADIUS } from "@/src/constants/theme";
 import { useAuth } from "@/src/context/AuthContext";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
+import { useUnread } from "@/src/hooks/useUnread";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import LottieView from "lottie-react-native";
 import React, { useEffect, useState } from "react";
-
 import {
   ScrollView,
   StyleSheet,
@@ -17,18 +20,24 @@ import {
 
 export default function HomeScreen() {
   const { user, profile } = useAuth();
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+  const textDirection = isUrdu ? { writingDirection: "rtl" as const } : {};
+
   const [drawerVisible, setDrawerVisible] = useState(false);
+  const unread = useUnread({ role: "patient" });
 
   const userName =
     profile?.name ||
     user?.displayName ||
     user?.email?.split("@")[0] ||
     "Patient";
+
   const [appointment, setAppointment] = useState<any>(null);
+
   useEffect(() => {
     if (!user?.uid) return;
 
-    // Jo bhi booking maine ki (apne ya kisi aur ke liye)
     const q = query(
       collection(db, "appointments"),
       where("userId", "==", user.uid),
@@ -37,12 +46,15 @@ export default function HomeScreen() {
     const unsub = onSnapshot(
       q,
       (snapshot) => {
-        const all = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const all = snapshot.docs.map((d) => ({
+          id: d.id,
+          ...d.data(),
+        }));
 
-        // Sirf wo jo abhi Completed nahi hui
-        const active = all.filter((item: any) => item.status !== "Completed");
+        const active = all.filter(
+          (item: any) => item.status !== "Completed",
+        );
 
-        // Sabse recent upar
         active.sort((a: any, b: any) => {
           const aTime = a.createdAt?.seconds || 0;
           const bTime = b.createdAt?.seconds || 0;
@@ -58,20 +70,38 @@ export default function HomeScreen() {
   }, [user?.uid]);
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      {/* Top Header */}
+    <ScrollView
+      style={styles.container}
+      showsVerticalScrollIndicator={false}
+    >
       <View style={styles.topBar}>
         <View>
           <Text style={styles.logo}>MediCare AI</Text>
           <Text style={styles.subLogo}>Smart OPD & Pharmacy</Text>
         </View>
 
-        <TouchableOpacity
-          style={styles.bell}
-          onPress={() => setDrawerVisible(true)}
-        >
-          <Ionicons name="menu" size={26} color="#0D9488" />
-        </TouchableOpacity>
+        <View style={styles.headerIcons}>
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={() => router.push("/(main)/notifications")}
+          >
+            <Ionicons name="notifications" size={24} color="#0D9488" />
+            {unread > 0 && (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>
+                  {unread > 99 ? "99+" : unread}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.bell}
+            onPress={() => setDrawerVisible(true)}
+          >
+            <Ionicons name="menu" size={26} color="#0D9488" />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <View style={{ justifyContent: "center", alignItems: "center" }}>
@@ -79,59 +109,71 @@ export default function HomeScreen() {
           source={require("../../assets/lottie/AI application in healthcare.json")}
           autoPlay
           loop
-          style={{ width: 150, height: 150, }}
+          style={{ width: 150, height: 150 }}
         />
       </View>
 
-      {/* Welcome */}
       <View style={styles.userSection}>
         <View style={styles.avatar}>
           <Ionicons name="person" size={50} color="#0D9488" />
         </View>
         <View style={{ marginLeft: 15 }}>
-          <Text style={styles.welcome}>Welcome,</Text>
+          <Text style={[styles.welcome, textDirection]}>
+            {t("patientHome.welcome")}
+          </Text>
           <Text style={styles.userName}>{userName}</Text>
         </View>
       </View>
 
-      {/* Buttons */}
       <View style={styles.buttonRow}>
         <TouchableOpacity
           style={styles.primaryButton}
           onPress={() => router.push("/(main)/lab-reports")}
         >
-          <Text style={styles.primaryText}>View Reports</Text>
+          <Text style={[styles.primaryText, textDirection]}>
+            {t("patientHome.viewReports")}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={styles.secondaryButton}
           onPress={() => router.push("/(main)/profile")}
         >
-          <Text style={styles.secondaryText}>View Profile</Text>
+          <Text style={[styles.secondaryText, textDirection]}>
+            {t("patientHome.viewProfile")}
+          </Text>
         </TouchableOpacity>
       </View>
 
-      {/* Appointment */}
       {appointment ? (
-        <View style={styles.appointmentCard}>
+        <TouchableOpacity
+          style={styles.appointmentCard}
+          onPress={() => router.push("/my-appointments")}
+        >
           <View style={styles.appointmentIcon}>
             <Ionicons name="calendar" size={34} color="#3B82F6" />
           </View>
+
           <View style={{ flex: 1 }}>
-            <Text style={styles.appointmentText}>Your next appointment</Text>
-            <Text style={styles.dayText}>Token: {appointment.token}</Text>
+            <Text style={[styles.appointmentText, textDirection]}>
+              {t("patientHome.nextAppointment")}
+            </Text>
+            <Text style={[styles.dayText, textDirection]}>
+              {t("patientHome.token")}: {appointment.token}
+            </Text>
             <Text style={{ color: "#334155", marginTop: 4, fontSize: 13 }}>
               Dr. {appointment.doctorName}
             </Text>
             <Text style={{ color: "#64748B", marginTop: 2, fontSize: 12 }}>
-              For: {appointment.name}
+              {t("patientHome.for")}: {appointment.name}
             </Text>
           </View>
+
           <View>
             <Text style={styles.dateText}>📅 {appointment.date}</Text>
             <Text style={styles.timeText}>🕓 {appointment.time}</Text>
           </View>
-        </View>
+        </TouchableOpacity>
       ) : (
         <TouchableOpacity
           style={styles.noAppointmentCard}
@@ -139,19 +181,20 @@ export default function HomeScreen() {
         >
           <Ionicons name="calendar-outline" size={30} color="#94A3B8" />
           <View style={{ marginLeft: 15, flex: 1 }}>
-            <Text style={styles.noAppointmentTitle}>
-              No Upcoming Appointment
+            <Text style={[styles.noAppointmentTitle, textDirection]}>
+              {t("patientHome.noAppointment")}
             </Text>
-            <Text style={styles.noAppointmentSub}>
-              Tap to book a consultation
+            <Text style={[styles.noAppointmentSub, textDirection]}>
+              {t("patientHome.bookConsultation")}
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={22} color="#94A3B8" />
         </TouchableOpacity>
       )}
 
-      {/* Section */}
-      <Text style={styles.sectionTitle}>What do you need?</Text>
+      <Text style={[styles.sectionTitle, textDirection]}>
+        {t("patientHome.whatNeed")}
+      </Text>
 
       <View style={styles.grid}>
         <TouchableOpacity
@@ -161,7 +204,9 @@ export default function HomeScreen() {
           <View style={[styles.iconCircle, { backgroundColor: "#DBEAFE" }]}>
             <Ionicons name="medical" size={32} color="#3B82F6" />
           </View>
-          <Text style={styles.cardTitle}>Consult Doctor</Text>
+          <Text style={[styles.cardTitle, textDirection]}>
+            {t("patientHome.consultDoctor")}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -171,7 +216,9 @@ export default function HomeScreen() {
           <View style={[styles.iconCircle, { backgroundColor: "#DCFCE7" }]}>
             <Ionicons name="document-text" size={32} color="#16A34A" />
           </View>
-          <Text style={styles.cardTitle}>Prescription History</Text>
+          <Text style={[styles.cardTitle, textDirection]}>
+            {t("patientHome.prescriptionHistory")}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -185,7 +232,9 @@ export default function HomeScreen() {
               color="#0D9488"
             />
           </View>
-          <Text style={styles.cardTitle}>AI Chatbot</Text>
+          <Text style={[styles.cardTitle, textDirection]}>
+            {t("patientHome.aiChatbot")}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -195,7 +244,9 @@ export default function HomeScreen() {
           <View style={[styles.iconCircle, { backgroundColor: "#FEF3C7" }]}>
             <Ionicons name="medkit" size={32} color="#F59E0B" />
           </View>
-          <Text style={styles.cardTitle}>Pharmacy</Text>
+          <Text style={[styles.cardTitle, textDirection]}>
+            {t("patientHome.pharmacy")}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -205,7 +256,21 @@ export default function HomeScreen() {
           <View style={[styles.iconCircle, { backgroundColor: "#FEE2E2" }]}>
             <Ionicons name="flask" size={32} color="#DC2626" />
           </View>
-          <Text style={styles.cardTitle}>My Reports</Text>
+          <Text style={[styles.cardTitle, textDirection]}>
+            {t("patientHome.myReports")}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.card}
+          onPress={() => router.push("/(main)/lab-tests")}
+        >
+          <View style={[styles.iconCircle, { backgroundColor: "#CCFBF1" }]}>
+            <Ionicons name="flask-outline" size={32} color="#0D9488" />
+          </View>
+          <Text style={[styles.cardTitle, textDirection]}>
+            {t("patientHome.labTestsPrices")}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -215,7 +280,9 @@ export default function HomeScreen() {
           <View style={[styles.iconCircle, { backgroundColor: "#E0F2FE" }]}>
             <Ionicons name="cart" size={32} color="#0284C7" />
           </View>
-          <Text style={styles.cardTitle}>My Cart</Text>
+          <Text style={[styles.cardTitle, textDirection]}>
+            {t("patientHome.myCart")}
+          </Text>
         </TouchableOpacity>
       </View>
 
@@ -225,28 +292,48 @@ export default function HomeScreen() {
         visible={drawerVisible}
         onClose={() => setDrawerVisible(false)}
         name={userName}
-        roleLabel="Patient"
+        roleLabel={t("patientHome.patient")}
         accentColor="#3B82F6"
         menuItems={[
           {
             icon: "person-circle-outline",
-            label: "My Profile",
+            label: t("patientHome.myProfile"),
             onPress: () => router.push("/(main)/profile"),
           },
           {
             icon: "document-text-outline",
-            label: "Prescription History",
+            label: t("patientHome.prescriptionHistory"),
             onPress: () => router.push("/(main)/prescriptionhistory"),
           },
           {
             icon: "receipt-outline",
-            label: "My Bills & Orders",
+            label: t("patientHome.myBillsOrders"),
             onPress: () => router.push("/(main)/bill-history"),
           },
           {
+            icon: "cube-outline",
+            label: t("patientHome.myOnlineOrders"),
+            onPress: () => router.push("/(main)/my-orders"),
+          },
+          {
+            icon: "call-outline",
+            label: t("patientHome.pharmacyInfo"),
+            onPress: () => router.push("/(main)/pharmacy-info"),
+          },
+          {
+            icon: "flask-outline",
+            label: t("patientHome.labInfo"),
+            onPress: () => router.push("/(main)/lab-info"),
+          },
+          {
             icon: "cart-outline",
-            label: "My Cart",
+            label: t("patientHome.myCart"),
             onPress: () => router.push("/(main)/cart"),
+          },
+          {
+            icon: "flask-outline",
+            label: t("patientHome.labTestsPrices"),
+            onPress: () => router.push("/(main)/lab-tests"),
           },
         ]}
       />
@@ -255,25 +342,66 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#EEF5FF", paddingHorizontal: 20 },
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    paddingHorizontal: 20,
+  },
   topBar: {
     marginTop: 60,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
   },
-  logo: { fontSize: 28, fontWeight: "700", color: "#157e75" },
-  subLogo: { color: "#64748B", marginTop: 3 },
+  logo: { fontSize: 28, fontWeight: "700", color: COLORS.primary },
+  subLogo: { color: COLORS.textSecondary, marginTop: 3 },
+  headerIcons: {
+    flexDirection: "row",
+    gap: 10,
+    marginLeft: 12,
+  },
+  iconBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "#fff",
+    justifyContent: "center",
+    alignItems: "center",
+    elevation: 4,
+  },
+  badge: {
+    position: "absolute",
+    top: -2,
+    right: -2,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    backgroundColor: "#DC2626",
+    borderWidth: 2,
+    borderColor: "#EEF5FF",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  badgeText: {
+    color: "#fff",
+    fontSize: 10,
+    fontWeight: "800",
+  },
   bell: {
     backgroundColor: "#fff",
-    width: 55,
-    height: 55,
+    width: 48,
+    height: 48,
     borderRadius: 28,
     justifyContent: "center",
     alignItems: "center",
     elevation: 3,
   },
-  userSection: { flexDirection: "row", alignItems: "center", marginTop: 30 },
+  userSection: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 30,
+  },
   avatar: {
     width: 80,
     height: 80,
@@ -307,12 +435,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "#fff",
   },
-  primaryText: { color: "#fff", fontWeight: "700" },
-  secondaryText: { color: "#0D9488", fontWeight: "700" },
+  primaryText: { color: COLORS.white, fontWeight: "700" },
+  secondaryText: { color: COLORS.primary, fontWeight: "700" },
   appointmentCard: {
     marginTop: 25,
-    backgroundColor: "#fff",
-    borderRadius: 24,
+    backgroundColor: COLORS.background,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.textSecondary,
     padding: 20,
     flexDirection: "row",
     alignItems: "center",
@@ -344,8 +474,10 @@ const styles = StyleSheet.create({
   },
   card: {
     width: "48%",
-    backgroundColor: "#fff",
-    borderRadius: 24,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: "center",
     paddingVertical: 28,
     marginBottom: 18,
@@ -366,20 +498,19 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontWeight: "600",
     fontSize: 15,
-    color: "#0F172A",
+    color: COLORS.text,
     textAlign: "center",
     paddingHorizontal: 10,
   },
-
   noAppointmentCard: {
     marginTop: 25,
-    backgroundColor: "#fff",
-    borderRadius: 24,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 20,
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
     borderStyle: "dashed",
   },
   noAppointmentTitle: {

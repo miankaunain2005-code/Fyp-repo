@@ -1,6 +1,13 @@
+
+import BackButton from "@/src/components/BackButton";
+import DocActions from "@/src/components/DocActions";
 import { db } from "@/src/config/firebaseConfig";
+import { COLORS, RADIUS, SHADOW } from "@/src/constants/theme";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
+import { pharmacyBillHtml } from "@/src/utils/docExport";
 import { Ionicons } from "@expo/vector-icons";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { doc, getDoc } from "firebase/firestore";
 import React, { useEffect, useState } from "react";
 import {
@@ -8,12 +15,19 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
-  View,
+  View
 } from "react-native";
 
 export default function PatientBillDetails() {
   const { billId } = useLocalSearchParams();
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const textDirection = {
+    textAlign: isUrdu ? "right" as const : "left" as const,
+    writingDirection: isUrdu ? "rtl" as const : "ltr" as const,
+  };
+
   const [loading, setLoading] = useState(true);
   const [bill, setBill] = useState<any>(null);
 
@@ -32,16 +46,21 @@ export default function PatientBillDetails() {
   };
 
   const formatDateTime = (timestamp: any) => {
-    if (!timestamp?.seconds) return "N/A";
+    if (!timestamp?.seconds) return t("billDetails.notAvailable");
+
     const date = new Date(timestamp.seconds * 1000);
+
     return (
-      date.toLocaleDateString("en-GB", {
+      date.toLocaleDateString(isUrdu ? "ur-PK" : "en-GB", {
         day: "numeric",
         month: "short",
         year: "numeric",
       }) +
       ", " +
-      date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      date.toLocaleTimeString(isUrdu ? "ur-PK" : "en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
     );
   };
 
@@ -56,8 +75,10 @@ export default function PatientBillDetails() {
   if (!bill) {
     return (
       <View style={styles.center}>
-        <Ionicons name="receipt-outline" size={70} color="#94A3B8" />
-        <Text style={styles.notFound}>Bill not found.</Text>
+        <Ionicons name="receipt-outline" size={70} color={COLORS.textMuted} />
+        <Text style={[styles.notFound, textDirection]}>
+          {t("billDetails.notFound")}
+        </Text>
       </View>
     );
   }
@@ -67,15 +88,20 @@ export default function PatientBillDetails() {
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color="#fff" />
-        </TouchableOpacity>
-        <View style={{ marginLeft: 15 }}>
-          <Text style={styles.headerTitle}>🧾 Bill Details</Text>
+        <BackButton />
+        <View style={{ marginLeft: 15, flex: 1 }}>
+          <Text style={styles.headerTitle}>
+            🧾 {t("billDetails.title")}
+          </Text>
         </View>
+
+        <DocActions
+          title={`${t("billDetails.pharmacyBill")} ${bill.billNumber || ""}`.trim()}
+          build={() => pharmacyBillHtml(bill)}
+        />
       </View>
 
-      {/* SOURCE BADGE — sabse pehle, sabse zaroori info */}
+      {/* SOURCE BADGE */}
       <View
         style={[
           styles.sourceCard,
@@ -87,16 +113,16 @@ export default function PatientBillDetails() {
           size={28}
           color={isOnline ? "#2563EB" : "#16A34A"}
         />
-        <View style={{ marginLeft: 12 }}>
-          <Text style={styles.sourceTitle}>
+        <View style={{ marginLeft: 12, flex: 1 }}>
+          <Text style={[styles.sourceTitle, textDirection]}>
             {isOnline
-              ? "Online Order (Home Delivery)"
-              : "Hospital Pharmacy (Counter)"}
+              ? t("billDetails.onlineOrder")
+              : t("billDetails.hospitalPharmacy")}
           </Text>
-          <Text style={styles.sourceSub}>
+          <Text style={[styles.sourceSub, textDirection]}>
             {isOnline
-              ? `Delivered to: ${bill.deliveryAddress || "N/A"}`
-              : "Dispensed at pharmacy counter"}
+              ? `${t("billDetails.deliveredTo")}: ${bill.deliveryAddress || t("billDetails.notAvailable")}`
+              : t("billDetails.dispensedAtCounter")}
           </Text>
         </View>
       </View>
@@ -105,29 +131,38 @@ export default function PatientBillDetails() {
       <View style={styles.timeCard}>
         <Ionicons name="time-outline" size={24} color="#2563EB" />
         <View style={{ marginLeft: 12 }}>
-          <Text style={styles.timeLabel}>Purchased On</Text>
-          <Text style={styles.timeValue}>{formatDateTime(bill.createdAt)}</Text>
+          <Text style={[styles.timeLabel, textDirection]}>
+            {t("billDetails.purchasedOn")}
+          </Text>
+          <Text style={[styles.timeValue, textDirection]}>
+            {formatDateTime(bill.createdAt)}
+          </Text>
         </View>
       </View>
 
       {/* MEDICINES */}
       <View style={styles.card}>
-        <Text style={styles.cardHeading}>💊 Medicines</Text>
+        <Text style={[styles.cardHeading, textDirection]}>
+          💊 {t("billDetails.medicines")}
+        </Text>
+
         {(bill.items || []).map((item: any, index: number) => {
           const qty = Number(item.qty) || 0;
           const price = Number(item.price) || 0;
+
           return (
             <View key={index} style={styles.medRow}>
               <View style={styles.medRowTop}>
-                <Text style={styles.medName}>
+                <Text style={[styles.medName, textDirection]}>
                   {item.selectedName || item.name}
                 </Text>
                 <Text style={styles.medSubtotal}>
                   Rs {(qty * price).toFixed(0)}
                 </Text>
               </View>
-              <Text style={styles.medInfo}>
-                Qty: {qty} × Rs {price}
+
+              <Text style={[styles.medInfo, textDirection]}>
+                {t("billDetails.quantity")}: {qty} × Rs {price}
               </Text>
             </View>
           );
@@ -136,7 +171,9 @@ export default function PatientBillDetails() {
 
       {/* TOTAL */}
       <View style={styles.totalCard}>
-        <Text style={styles.totalLabel}>Total Amount</Text>
+        <Text style={[styles.totalLabel, textDirection]}>
+          {t("billDetails.totalAmount")}
+        </Text>
         <Text style={styles.totalValue}>
           Rs {Number(bill.total || 0).toFixed(0)}
         </Text>
@@ -144,17 +181,21 @@ export default function PatientBillDetails() {
 
       {/* DISPENSED BY */}
       <View style={styles.card}>
-        <Text style={styles.cardHeading}>🧑‍⚕️ Dispensed By</Text>
-        <Text style={styles.value}>{bill.pharmacistName || "N/A"}</Text>
+        <Text style={[styles.cardHeading, textDirection]}>
+          🧑‍⚕️ {t("billDetails.dispensedBy")}
+        </Text>
+        <Text style={[styles.value, textDirection]}>
+          {bill.pharmacistName || t("billDetails.notAvailable")}
+        </Text>
       </View>
 
-      <View style={{ height: 60 }} />
+      <View style={{ height: 120 }} />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F4F7FC" },
+  container: { flex: 1, backgroundColor: COLORS.background },
   center: {
     flex: 1,
     justifyContent: "center",
@@ -177,47 +218,51 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 25,
     borderBottomRightRadius: 25,
   },
-  backBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: "#ffffff30",
-    justifyContent: "center",
-    alignItems: "center",
-  },
   headerTitle: { color: "#fff", fontSize: 22, fontWeight: "800" },
   sourceCard: {
     marginHorizontal: 15,
     marginTop: 18,
-    borderRadius: 15,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 16,
     flexDirection: "row",
     alignItems: "center",
   },
-  sourceTitle: { fontSize: 15, fontWeight: "800", color: "#0F172A" },
-  sourceSub: { color: "#64748B", fontSize: 12, marginTop: 3, maxWidth: 250 },
+  sourceTitle: { fontSize: 15, fontWeight: "800", color: COLORS.text },
+  sourceSub: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    marginTop: 3,
+    maxWidth: 250,
+  },
   timeCard: {
-    backgroundColor: "#fff",
     marginHorizontal: 15,
     marginTop: 12,
-    borderRadius: 15,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 16,
     flexDirection: "row",
     alignItems: "center",
-    elevation: 2,
+    ...SHADOW.card,
   },
-  timeLabel: { color: "#64748B", fontSize: 12 },
+  timeLabel: { color: COLORS.textSecondary, fontSize: 12 },
   timeValue: {
-    color: "#0F172A",
+    color: COLORS.text,
     fontSize: 16,
     fontWeight: "800",
     marginTop: 2,
   },
   card: {
-    backgroundColor: "#fff",
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     marginHorizontal: 15,
     marginTop: 15,
-    borderRadius: 15,
     padding: 15,
     elevation: 3,
   },
@@ -235,20 +280,22 @@ const styles = StyleSheet.create({
   },
   medRowTop: { flexDirection: "row", justifyContent: "space-between" },
   medName: { fontSize: 15, fontWeight: "700", color: "#111827", flex: 1 },
-  medSubtotal: { fontSize: 15, fontWeight: "800", color: "#16A34A" },
+  medSubtotal: { fontSize: 15, fontWeight: "800", color: COLORS.primary },
   medInfo: { color: "#6B7280", fontSize: 13, marginTop: 3 },
   totalCard: {
-    backgroundColor: "#fff",
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     marginHorizontal: 15,
     marginTop: 15,
-    borderRadius: 15,
     padding: 18,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     elevation: 4,
   },
-  totalLabel: { fontSize: 16, fontWeight: "700", color: "#0F172A" },
-  totalValue: { fontSize: 24, fontWeight: "800", color: "#0D9488" },
+  totalLabel: { fontSize: 16, fontWeight: "700", color: COLORS.text },
+  totalValue: { fontSize: 24, fontWeight: "800", color: COLORS.primary },
   value: { color: "#111827", fontWeight: "700" },
 });

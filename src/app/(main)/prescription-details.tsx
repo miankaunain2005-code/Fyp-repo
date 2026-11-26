@@ -1,16 +1,19 @@
+import BackButton from "@/src/components/BackButton";
+import DocActions from "@/src/components/DocActions";
+import PrescriptionLabCard from "@/src/components/PrescriptionLabCard";
 import { db } from "@/src/config/firebaseConfig";
+import { COLORS, RADIUS } from "@/src/constants/theme";
+import { prescriptionHtml } from "@/src/utils/docExport";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { doc, getDoc } from "firebase/firestore";
 import React, { useEffect, useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
-  View,
+  View
 } from "react-native";
 type Medicine = {
   medicineName: string;
@@ -25,53 +28,74 @@ type Medicine = {
 };
 
 export default function PrescriptionDetails() {
-  const { prescriptionId } = useLocalSearchParams();
 
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
 
+  const params = useLocalSearchParams<{
+    prescriptionId?: string | string[];
+  }>();
+
+  const id = Array.isArray(params.prescriptionId)
+    ? params.prescriptionId[0]
+    : params.prescriptionId;
+
   useEffect(() => {
-    if (prescriptionId) {
-      loadPrescription();
-    }
-  }, [prescriptionId]);
+    let active = true;
 
-  const loadPrescription = async () => {
-    try {
-      setLoading(true);
-      setData(null);
+    const load = async () => {
+      console.log("SCREEN ID:", id);
 
-      console.log("LOADING PRESCRIPTION ID:", prescriptionId);
-
-      const snap = await getDoc(
-        doc(db, "prescriptions", prescriptionId as string),
-      );
-
-      console.log("FETCHED PRESCRIPTION ID:", snap.id);
-
-      console.log("FETCHED PRESCRIPTION DATA:", snap.data());
-
-      if (snap.exists()) {
-        setData({
-          id: snap.id,
-          ...snap.data(),
-        });
-      } else {
+      if (!id) {
         setData(null);
+        setLoading(false);
+        return;
       }
-    } catch (error) {
-      console.log("PRESCRIPTION LOAD ERROR:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
 
+      try {
+        setLoading(true);
+
+        const snap = await getDoc(doc(db, "prescriptions", id));
+
+        if (!active) return;
+
+        console.log("FOUND:", snap.exists());
+
+        setData(
+          snap.exists()
+            ? { id: snap.id, ...snap.data() }
+            : null
+        );
+      } catch (error) {
+        console.log("LOAD ERROR:", error);
+        if (active) setData(null);
+      } finally {
+        if (active) {
+          setLoading(false);
+          console.log("LOADING FALSE");
+        }
+      }
+    };
+
+    load();
+
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+
+  console.log("RENDER STATE:", {
+    loading,
+    hasData: !!data,
+    id,
+  });
   if (loading) {
     return (
       <View style={styles.loader}>
-        <ActivityIndicator size="large" color="#0D9488" />
-
-        <Text style={styles.loadingText}>Loading Prescription...</Text>
+        <Text style={{ color: "#000", fontSize: 20 }}>
+          Loading Prescription...
+        </Text>
       </View>
     );
   }
@@ -79,21 +103,33 @@ export default function PrescriptionDetails() {
   if (!data) {
     return (
       <View style={styles.loader}>
-        <Ionicons name="document-outline" size={70} color="#94A3B8" />
-
-        <Text style={styles.loadingText}>Prescription not found.</Text>
+        <Text style={{ color: "#000", fontSize: 20 }}>
+          Prescription Not Found
+        </Text>
       </View>
     );
   }
+
+
 
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
       {/* HEADER */}
 
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>📋 Prescription</Text>
+        <BackButton />
+        <View style={styles.headertext}>
 
-        <Text style={styles.headerSubTitle}>Medical Consultation Report</Text>
+          <Text style={styles.headerTitle}>📋 Prescription</Text>
+
+          <Text style={styles.headerSubTitle}>Medical Consultation Report</Text>
+        </View>
+
+        <DocActions
+          style={{ alignSelf: "center" }}
+          title={`Prescription ${data.patientId || ""}`.trim()}
+          build={() => prescriptionHtml(data)}
+        />
       </View>
 
       {/* PATIENT */}
@@ -164,7 +200,7 @@ export default function PrescriptionDetails() {
 
         <Text style={styles.description}>{data.notes || "No Notes"}</Text>
       </View>
-
+      <PrescriptionLabCard rx={data} viewer="patient" />
       {/* MEDICINES */}
 
       <View style={styles.card}>
@@ -209,41 +245,14 @@ export default function PrescriptionDetails() {
         <Text style={styles.buttonText}>Order Medicines (Home Delivery)</Text>
       </TouchableOpacity>
 
-      {/* ACTION BUTTONS */}
-
-      <TouchableOpacity
-        style={styles.downloadButton}
-        onPress={() =>
-          Alert.alert("Coming Soon", "PDF Download will be added in next step.")
-        }
-      >
-        <Ionicons name="download" size={22} color="#fff" />
-
-        <Text style={styles.buttonText}>Download PDF</Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        style={styles.shareButton}
-        onPress={() =>
-          Alert.alert(
-            "Coming Soon",
-            "Share feature will be added in next step.",
-          )
-        }
-      >
-        <Ionicons name="share-social" size={22} color="#fff" />
-
-        <Text style={styles.buttonText}>Share Prescription</Text>
-      </TouchableOpacity>
-
-      <View style={{ height: 40 }} />
+      <View style={{ height: 120 }} />
     </ScrollView>
   );
 }
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#F4F7FC",
+    backgroundColor: COLORS.background
   },
 
   loader: {
@@ -265,12 +274,18 @@ const styles = StyleSheet.create({
   header: {
     backgroundColor: "#0D9488",
     paddingTop: 55,
+    flexDirection: "row",
+    gap: 5,
     paddingBottom: 30,
     paddingHorizontal: 20,
     borderBottomLeftRadius: 25,
     borderBottomRightRadius: 25,
   },
-
+  headertext: {
+    flex: 1,
+    flexDirection: "column",
+    justifyContent: "center",
+  },
   headerTitle: {
     color: "#fff",
     fontSize: 26,
@@ -284,10 +299,11 @@ const styles = StyleSheet.create({
   },
 
   card: {
-    backgroundColor: "#fff",
-    marginHorizontal: 15,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border, marginHorizontal: 15,
     marginTop: 18,
-    borderRadius: 18,
     padding: 18,
     elevation: 4,
 
@@ -360,12 +376,13 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   medicineCard: {
-    backgroundColor: "#F9FAFB",
-    borderRadius: 12,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 15,
     marginTop: 15,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
+
   },
 
   medicineName: {
@@ -380,31 +397,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     marginBottom: 6,
     lineHeight: 22,
-  },
-
-  downloadButton: {
-    backgroundColor: "#0D9488",
-    marginHorizontal: 15,
-    marginTop: 20,
-    height: 55,
-    borderRadius: 12,
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    elevation: 3,
-  },
-
-  shareButton: {
-    backgroundColor: "#16A34A",
-    marginHorizontal: 15,
-    marginTop: 15,
-    marginBottom: 40,
-    height: 55,
-    borderRadius: 12,
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    elevation: 3,
   },
 
   buttonText: {

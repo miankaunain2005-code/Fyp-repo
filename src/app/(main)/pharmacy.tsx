@@ -1,5 +1,8 @@
 import { db } from "@/src/config/firebaseConfig";
+import { COLORS, RADIUS } from "@/src/constants/theme";
 import { useAuth } from "@/src/context/AuthContext";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
@@ -38,22 +41,25 @@ const formatDate = (timestamp: any) => {
 
 export default function PharmacyScreen() {
   const { user, profile } = useAuth();
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+  const textDirection = isUrdu ? "rtl" : "ltr";
 
   const [byUser, setByUser] = useState<any[]>([]);
   const [byPatient, setByPatient] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-
   const [scope, setScope] = useState<"mine" | "others">("mine");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "pending" | "dispensed">("all");
 
-  // Jo maine book kiya (apne ya kisi aur ke liye)
   useEffect(() => {
     if (!user?.uid) return;
+
     const q = query(
       collection(db, "prescriptions"),
       where("userId", "==", user.uid),
     );
+
     const unsub = onSnapshot(
       q,
       (s) => {
@@ -65,27 +71,31 @@ export default function PharmacyScreen() {
         setLoading(false);
       },
     );
+
     return () => unsub();
   }, [user?.uid]);
 
-  // Meri patientId ki prescriptions (walk-in history jo link ho chuki)
   useEffect(() => {
     if (!profile?.patientId) return;
+
     const q = query(
       collection(db, "prescriptions"),
       where("patientId", "==", profile.patientId),
     );
+
     const unsub = onSnapshot(
       q,
       (s) => setByPatient(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
       (e) => console.log("[pharmacy-byPatient]", e.code),
     );
+
     return () => unsub();
   }, [profile?.patientId]);
 
   const all = useMemo(() => {
     const m = new Map<string, any>();
     [...byUser, ...byPatient].forEach((r) => m.set(r.id, r));
+
     return Array.from(m.values()).sort(
       (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0),
     );
@@ -94,7 +104,6 @@ export default function PharmacyScreen() {
   const pid = profile?.patientId;
   const mine = all.filter((r) => pid && r.patientId === pid);
   const others = all.filter((r) => !pid || r.patientId !== pid);
-
   const current = scope === "mine" ? mine : others;
 
   const filteredList = useMemo(() => {
@@ -108,6 +117,7 @@ export default function PharmacyScreen() {
 
     const term = search.trim().toLowerCase().replace(/\//g, "-");
     if (!term) return list;
+
     return list.filter((i: any) => searchText(i).includes(term));
   }, [current, filter, search]);
 
@@ -115,84 +125,93 @@ export default function PharmacyScreen() {
     (i: any) => !i.dispensedAtPharmacy,
   ).length;
 
+  const filterLabels = {
+    all: t("pharmacyScreen.all"),
+    pending: t("pharmacyScreen.pending"),
+    dispensed: t("pharmacyScreen.dispensed"),
+  };
+
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      {/* HEADER */}
       <View style={styles.header}>
         <View style={styles.pharmacyIcon}>
           <Ionicons name="medkit" size={34} color="#fff" />
         </View>
-        <Text style={styles.pharmacyName}>MediCare AI Pharmacy</Text>
-        <Text style={styles.pharmacySub}>
-          Hospital Pharmacy • In-house medicine dispensing
+        <Text style={[styles.pharmacyName, { writingDirection: textDirection }]}>
+          {t("pharmacyScreen.name")}
+        </Text>
+        <Text style={[styles.pharmacySub, { writingDirection: textDirection }]}>
+          {t("pharmacyScreen.subtitle")}
         </Text>
       </View>
 
-      {/* POLICY */}
       <View style={styles.policyCard}>
         <Ionicons name="shield-checkmark" size={24} color="#0D9488" />
         <View style={{ flex: 1, marginLeft: 12 }}>
-          <Text style={styles.policyTitle}>Prescription Required</Text>
-          <Text style={styles.policyText}>
-            Medicines sirf doctor ki prescription par milti hain. Neeche se
-            prescription chun kar order karein.
+          <Text style={[styles.policyTitle, { writingDirection: textDirection }]}>
+            {t("pharmacyScreen.policyTitle")}
+          </Text>
+          <Text style={[styles.policyText, { writingDirection: textDirection }]}>
+            {t("pharmacyScreen.policyText")}
           </Text>
         </View>
       </View>
 
-      {/* TOGGLE */}
       <View style={styles.toggle}>
         <TouchableOpacity
           style={[styles.tab, scope === "mine" && styles.tabActive]}
           onPress={() => setScope("mine")}
         >
-          <Text
-            style={[styles.tabText, scope === "mine" && styles.tabTextActive]}
-          >
-            Myself ({mine.length})
+          <Text style={[styles.tabText, scope === "mine" && styles.tabTextActive, { writingDirection: textDirection }]}>
+            {t("pharmacyScreen.myself")} ({mine.length})
           </Text>
         </TouchableOpacity>
+
         <TouchableOpacity
           style={[styles.tab, scope === "others" && styles.tabActive]}
           onPress={() => setScope("others")}
         >
-          <Text
-            style={[styles.tabText, scope === "others" && styles.tabTextActive]}
-          >
-            Someone Else ({others.length})
+          <Text style={[styles.tabText, scope === "others" && styles.tabTextActive, { writingDirection: textDirection }]}>
+            {t("pharmacyScreen.someoneElse")} ({others.length})
           </Text>
         </TouchableOpacity>
       </View>
 
-      {/* STATS */}
       <View style={styles.statsRow}>
         <View style={styles.statCard}>
           <Text style={styles.statValue}>{current.length}</Text>
-          <Text style={styles.statLabel}>Total</Text>
+          <Text style={[styles.statLabel, { writingDirection: textDirection }]}>
+            {t("pharmacyScreen.total")}
+          </Text>
         </View>
+
         <View style={styles.statCard}>
           <Text style={[styles.statValue, { color: "#D97706" }]}>
             {pendingCount}
           </Text>
-          <Text style={styles.statLabel}>Pending Order</Text>
+          <Text style={[styles.statLabel, { writingDirection: textDirection }]}>
+            {t("pharmacyScreen.pendingOrder")}
+          </Text>
         </View>
+
         <View style={styles.statCard}>
           <Text style={[styles.statValue, { color: "#16A34A" }]}>
             {current.length - pendingCount}
           </Text>
-          <Text style={styles.statLabel}>Dispensed</Text>
+          <Text style={[styles.statLabel, { writingDirection: textDirection }]}>
+            {t("pharmacyScreen.dispensed")}
+          </Text>
         </View>
       </View>
 
-      {/* SEARCH */}
       <View style={styles.searchBox}>
         <Ionicons name="search" size={20} color="#64748B" />
         <TextInput
-          placeholder="Name, Patient ID, Doctor ya Date (06-10-2026)"
+          placeholder={t("pharmacyScreen.searchPlaceholder")}
           placeholderTextColor="#94A3B8"
           value={search}
           onChangeText={setSearch}
-          style={styles.searchInput}
+          style={[styles.searchInput, { writingDirection: textDirection }]}
         />
         {search.length > 0 && (
           <TouchableOpacity onPress={() => setSearch("")}>
@@ -201,7 +220,6 @@ export default function PharmacyScreen() {
         )}
       </View>
 
-      {/* FILTER CHIPS */}
       <View style={styles.chipsRow}>
         {(["all", "pending", "dispensed"] as const).map((key) => (
           <TouchableOpacity
@@ -209,21 +227,17 @@ export default function PharmacyScreen() {
             style={[styles.chip, filter === key && styles.chipActive]}
             onPress={() => setFilter(key)}
           >
-            <Text
-              style={[styles.chipText, filter === key && styles.chipTextActive]}
-            >
-              {key === "all"
-                ? "All"
-                : key === "pending"
-                  ? "Pending"
-                  : "Dispensed"}
+            <Text style={[styles.chipText, filter === key && styles.chipTextActive, { writingDirection: textDirection }]}>
+              {filterLabels[key]}
             </Text>
           </TouchableOpacity>
         ))}
       </View>
 
-      <Text style={styles.sectionTitle}>
-        {scope === "mine" ? "Your Prescriptions" : "Prescriptions of Others"}
+      <Text style={[styles.sectionTitle, { writingDirection: textDirection }]}>
+        {scope === "mine"
+          ? t("pharmacyScreen.yourPrescriptions")
+          : t("pharmacyScreen.othersPrescriptions")}
       </Text>
 
       {loading ? (
@@ -235,25 +249,30 @@ export default function PharmacyScreen() {
       ) : current.length === 0 ? (
         <View style={styles.emptyCard}>
           <Ionicons name="document-text-outline" size={60} color="#CBD5E1" />
-          <Text style={styles.emptyTitle}>No Prescription Yet</Text>
-          <Text style={styles.emptySub}>
-            Medicine order karne ke liye pehle doctor ki prescription zaroori
-            hai.
+          <Text style={[styles.emptyTitle, { writingDirection: textDirection }]}>
+            {t("pharmacyScreen.noPrescription")}
+          </Text>
+          <Text style={[styles.emptySub, { writingDirection: textDirection }]}>
+            {t("pharmacyScreen.prescriptionRequired")}
           </Text>
           <TouchableOpacity
             style={styles.consultBtn}
             onPress={() => router.push("/(main)/consult")}
           >
             <Ionicons name="medical" size={20} color="#fff" />
-            <Text style={styles.consultBtnText}>Consult a Doctor</Text>
+            <Text style={[styles.consultBtnText, { writingDirection: textDirection }]}>
+              {t("pharmacyScreen.consultDoctor")}
+            </Text>
           </TouchableOpacity>
         </View>
       ) : filteredList.length === 0 ? (
         <View style={styles.emptyCard}>
           <Ionicons name="search-outline" size={50} color="#CBD5E1" />
-          <Text style={styles.emptyTitle}>No Match Found</Text>
-          <Text style={styles.emptySub}>
-            Dusra naam, Patient ID, doctor ya date try karein.
+          <Text style={[styles.emptyTitle, { writingDirection: textDirection }]}>
+            {t("pharmacyScreen.noMatch")}
+          </Text>
+          <Text style={[styles.emptySub, { writingDirection: textDirection }]}>
+            {t("pharmacyScreen.tryAnother")}
           </Text>
         </View>
       ) : (
@@ -274,9 +293,13 @@ export default function PharmacyScreen() {
               </View>
 
               <View style={{ flex: 1 }}>
-                <Text style={styles.prescPatient}>👤 {item.patientName}</Text>
-                <Text style={styles.prescDoctor}>Dr. {item.doctorName}</Text>
-                <Text style={styles.prescDate}>
+                <Text style={[styles.prescPatient, { writingDirection: textDirection }]}>
+                  👤 {item.patientName}
+                </Text>
+                <Text style={[styles.prescDoctor, { writingDirection: textDirection }]}>
+                  Dr. {item.doctorName}
+                </Text>
+                <Text style={[styles.prescDate, { writingDirection: textDirection }]}>
                   {formatDate(item.createdAt)}
                 </Text>
               </View>
@@ -296,9 +319,12 @@ export default function PharmacyScreen() {
                     color: item.dispensedAtPharmacy ? "#16A34A" : "#D97706",
                     fontWeight: "700",
                     fontSize: 11,
+                    writingDirection: textDirection,
                   }}
                 >
-                  {item.dispensedAtPharmacy ? "Dispensed" : "Pending"}
+                  {item.dispensedAtPharmacy
+                    ? t("pharmacyScreen.dispensed")
+                    : t("pharmacyScreen.pending")}
                 </Text>
               </View>
             </View>
@@ -306,30 +332,32 @@ export default function PharmacyScreen() {
             <View style={styles.prescDivider} />
 
             <View style={styles.prescBottom}>
-              <Text style={styles.prescMeta}>
-                Patient ID:{" "}
+              <Text style={[styles.prescMeta, { writingDirection: textDirection }]}>
+                {t("pharmacyScreen.patientId")}:{" "}
                 <Text style={styles.prescMetaBold}>{item.patientId}</Text>
               </Text>
-              <Text style={styles.prescMeta}>
-                {item.medicines?.length || 0} medicine(s)
+              <Text style={[styles.prescMeta, { writingDirection: textDirection }]}>
+                {item.medicines?.length || 0} {t("pharmacyScreen.medicines")}
               </Text>
             </View>
 
             <View style={styles.viewRow}>
-              <Text style={styles.viewText}>View & Order Medicines</Text>
+              <Text style={[styles.viewText, { writingDirection: textDirection }]}>
+                {t("pharmacyScreen.viewOrder")}
+              </Text>
               <Ionicons name="chevron-forward" size={16} color="#0D9488" />
             </View>
           </TouchableOpacity>
         ))
       )}
 
-      <View style={{ height: 100 }} />
+      <View style={{ height: 120 }} />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#EEF5FF" },
+  container: { flex: 1, backgroundColor: COLORS.background },
   header: {
     backgroundColor: "#0D9488",
     paddingTop: 60,
@@ -347,13 +375,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 10,
   },
-  pharmacyName: { color: "#157e75", fontSize: 21, fontWeight: "800" },
+  pharmacyName: { color: "#fff", fontSize: 21, fontWeight: "800" },
   pharmacySub: { color: "#DBEAFE", marginTop: 4, fontSize: 12 },
   policyCard: {
-    backgroundColor: "#fff",
-    marginHorizontal: 18,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border, marginHorizontal: 18,
     marginTop: 16,
-    borderRadius: 16,
     padding: 14,
     flexDirection: "row",
     elevation: 3,
@@ -375,14 +404,16 @@ const styles = StyleSheet.create({
   statsRow: {
     flexDirection: "row",
     marginHorizontal: 18,
+
     marginTop: 16,
     justifyContent: "space-between",
   },
   statCard: {
     flex: 1,
-    backgroundColor: "#fff",
-    marginHorizontal: 4,
-    borderRadius: 14,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border, marginHorizontal: 4,
     paddingVertical: 14,
     alignItems: "center",
     elevation: 2,
@@ -392,8 +423,10 @@ const styles = StyleSheet.create({
   searchBox: {
     marginHorizontal: 18,
     marginTop: 16,
-    backgroundColor: "#fff",
-    borderRadius: 14,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     height: 50,
     flexDirection: "row",
     alignItems: "center",
@@ -428,8 +461,10 @@ const styles = StyleSheet.create({
   },
   emptyCard: {
     marginHorizontal: 18,
-    backgroundColor: "#fff",
-    borderRadius: 18,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 30,
     alignItems: "center",
     elevation: 3,
@@ -457,10 +492,11 @@ const styles = StyleSheet.create({
   },
   consultBtnText: { color: "#fff", fontWeight: "700", marginLeft: 8 },
   prescCard: {
-    backgroundColor: "#fff",
-    marginHorizontal: 18,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border, marginHorizontal: 18,
     marginBottom: 14,
-    borderRadius: 16,
     padding: 15,
     elevation: 3,
   },

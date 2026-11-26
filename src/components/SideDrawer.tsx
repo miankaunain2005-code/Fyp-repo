@@ -1,4 +1,7 @@
+
 import { useAuth } from "@/src/context/AuthContext";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React from "react";
@@ -36,14 +39,44 @@ export default function SideDrawer({
   menuItems,
 }: Props) {
   const { logout } = useAuth();
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const textDirection = isUrdu
+    ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+    : {};
+
+  const translateMenuLabel = (label: string) => {
+    const labels: Record<string, string> = {
+      "My Profile": t("sideDrawer.myProfile"),
+      "Prescription History": t("sideDrawer.prescriptionHistory"),
+      "My Bills & Orders": t("sideDrawer.myBills"),
+      "My Online Orders": t("sideDrawer.myOnlineOrders"),
+      "Pharmacy Info": t("sideDrawer.pharmacyInfo"),
+      "Lab Info": t("sideDrawer.labInfo"),
+      "My Cart": t("sideDrawer.myCart"),
+      "Lab Tests & Prices": t("sideDrawer.labTests"),
+    };
+
+    return labels[label] || label;
+  };
+
+  const translatedRole =
+    roleLabel.toLowerCase() === "patient"
+      ? t("sideDrawer.patient")
+      : roleLabel.toLowerCase() === "doctor"
+        ? t("sideDrawer.doctor")
+        : roleLabel.toLowerCase() === "pharmacy"
+          ? t("sideDrawer.pharmacy")
+          : roleLabel;
 
   const handleLogout = () => {
     onClose();
     setTimeout(() => {
-      Alert.alert("Logout", "Are You Sure?", [
-        { text: "Cancel", style: "cancel" },
+      Alert.alert(t("sideDrawer.logout"), t("sideDrawer.confirmLogout"), [
+        { text: t("sideDrawer.cancel"), style: "cancel" },
         {
-          text: "Logout",
+          text: t("sideDrawer.logout"),
           style: "destructive",
           onPress: async () => {
             await logout();
@@ -64,15 +97,19 @@ export default function SideDrawer({
       <Pressable style={styles.overlay} onPress={onClose} />
 
       <View style={styles.drawer}>
-        <View style={[styles.profileSection, { backgroundColor: "#0D9488" }]}>
+        <View style={[styles.profileSection, { backgroundColor: accentColor }]}>
           <View style={styles.avatar}>
-            <Ionicons name="person" size={38} color="#0D9488" />
+            <Ionicons name="person" size={38} color={accentColor} />
           </View>
+
           <Text style={styles.name} numberOfLines={1}>
             {name}
           </Text>
+
           <View style={styles.roleBadge}>
-            <Text style={styles.roleText}>{roleLabel}</Text>
+            <Text style={[styles.roleText, textDirection]}>
+              {translatedRole}
+            </Text>
           </View>
         </View>
 
@@ -87,15 +124,25 @@ export default function SideDrawer({
               }}
             >
               <Ionicons name={item.icon} size={22} color="#475569" />
-              <Text style={styles.menuLabel}>{item.label}</Text>
-              <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+
+              <Text style={[styles.menuLabel, textDirection]}>
+                {translateMenuLabel(item.label)}
+              </Text>
+
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color="#CBD5E1"
+              />
             </TouchableOpacity>
           ))}
         </View>
 
         <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
           <Ionicons name="log-out-outline" size={22} color="#fff" />
-          <Text style={styles.logoutText}>Logout</Text>
+          <Text style={[styles.logoutText, textDirection]}>
+            {t("sideDrawer.logout")}
+          </Text>
         </TouchableOpacity>
       </View>
     </Modal>

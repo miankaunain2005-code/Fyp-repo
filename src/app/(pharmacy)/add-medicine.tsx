@@ -1,5 +1,7 @@
 import { db } from "@/src/config/firebaseConfig";
 import { useAuth } from "@/src/context/AuthContext";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import {
@@ -27,8 +29,13 @@ import {
 
 export default function AddMedicine() {
   const { user } = useAuth();
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
 
-  // FORM STATES
+  const rtlText = isUrdu
+    ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+    : {};
+
   const [name, setName] = useState("");
   const [salt, setSalt] = useState("");
   const [strength, setStrength] = useState("");
@@ -36,10 +43,7 @@ export default function AddMedicine() {
   const [price, setPrice] = useState("");
   const [stock, setStock] = useState("");
 
-  // SAVING STATE
   const [saving, setSaving] = useState(false);
-
-  // COUNT OF MEDICINES ADDED IN THIS SESSION
   const [addedCount, setAddedCount] = useState(0);
 
   const normalizeValue = (value: string) =>
@@ -47,10 +51,6 @@ export default function AddMedicine() {
 
   const pharmacistName =
     user?.displayName || user?.email?.split("@")[0] || "Pharmacist";
-
-  // --------------------------------------------------
-  // CLEAR FORM
-  // --------------------------------------------------
 
   const clearForm = () => {
     setName("");
@@ -61,12 +61,7 @@ export default function AddMedicine() {
     setStock("");
   };
 
-  // --------------------------------------------------
-  // ADD MEDICINE
-  // --------------------------------------------------
-
   const handleAddMedicine = async () => {
-    // VALIDATION
     if (
       !name.trim() ||
       !salt.trim() ||
@@ -75,46 +70,47 @@ export default function AddMedicine() {
       !price.trim() ||
       !stock.trim()
     ) {
-      Alert.alert("Missing Information", "Please fill all medicine details.");
+      Alert.alert(
+        t("pharmacy.addMedicine.missingInformation"),
+        t("pharmacy.addMedicine.fillAllDetails"),
+      );
       return;
     }
 
     const medicinePrice = Number(price);
     const medicineStock = Number(stock);
 
-    // PRICE VALIDATION
     if (isNaN(medicinePrice) || medicinePrice <= 0) {
-      Alert.alert("Invalid Price", "Please enter a valid medicine price.");
+      Alert.alert(
+        t("pharmacy.addMedicine.invalidPrice"),
+        t("pharmacy.addMedicine.validPrice"),
+      );
       return;
     }
 
-    // STOCK VALIDATION
     if (
       isNaN(medicineStock) ||
       medicineStock < 0 ||
       !Number.isInteger(medicineStock)
     ) {
-      Alert.alert("Invalid Stock", "Stock must be a whole number.");
+      Alert.alert(
+        t("pharmacy.addMedicine.invalidStock"),
+        t("pharmacy.addMedicine.wholeNumberStock"),
+      );
       return;
     }
 
-    // NORMALIZED VALUES
     const normalizedName = normalizeValue(name);
     const normalizedSalt = normalizeValue(salt);
     const normalizedStrength = normalizeValue(strength);
     const normalizedManufacturer = normalizeValue(manufacturer);
 
-    // UNIQUE MEDICINE KEY
     const medicineKey = `${normalizedName}_${normalizedSalt}_${normalizedStrength}_${normalizedManufacturer}`;
 
     setSaving(true);
 
     try {
       const medicinesRef = collection(db, "medicines");
-
-      // --------------------------------------------------
-      // DUPLICATE CHECK
-      // --------------------------------------------------
 
       const duplicateQuery = query(
         medicinesRef,
@@ -123,23 +119,19 @@ export default function AddMedicine() {
 
       const duplicateSnapshot = await getDocs(duplicateQuery);
 
-      // --------------------------------------------------
-      // DUPLICATE FOUND
-      // --------------------------------------------------
-
       if (!duplicateSnapshot.empty) {
         const existingMedicine = duplicateSnapshot.docs[0];
 
         Alert.alert(
-          "Medicine Already Exists",
-          `${name.trim()} (${strength.trim()}) is already available in inventory.\n\nYou cannot add the same medicine again. Do you want to update its stock?`,
+          t("pharmacy.addMedicine.alreadyExists"),
+          `${name.trim()} (${strength.trim()}) ${t("pharmacy.addMedicine.alreadyInInventory")}\n\n${t("pharmacy.addMedicine.sameMedicineMessage")}`,
           [
             {
-              text: "Keep Adding",
+              text: t("pharmacy.addMedicine.keepAdding"),
               style: "cancel",
             },
             {
-              text: "Update Stock",
+              text: t("pharmacy.addMedicine.updateStock"),
               onPress: () => {
                 router.push({
                   pathname: "/(pharmacy)/edit-medicine",
@@ -155,54 +147,37 @@ export default function AddMedicine() {
         return;
       }
 
-      // --------------------------------------------------
-      // ADD NEW MEDICINE
-      // --------------------------------------------------
-
       await addDoc(medicinesRef, {
         name: name.trim(),
         salt: salt.trim(),
         strength: strength.trim(),
         manufacturer: manufacturer.trim(),
-
-        // Used for duplicate checking
         medicineKey,
-
         price: medicinePrice,
         stock: medicineStock,
-
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-
         createdBy: user?.uid || null,
         createdByName: pharmacistName,
       });
 
-      // INCREASE SESSION COUNT
       setAddedCount((prev) => prev + 1);
-
-      // CLEAR FORM FOR NEXT MEDICINE
       clearForm();
     } catch (error) {
       console.log("ADD MEDICINE ERROR:", error);
 
-      Alert.alert("Error", "Unable to add medicine. Please try again.");
+      Alert.alert(
+        t("pharmacy.addMedicine.error"),
+        t("pharmacy.addMedicine.addFailed"),
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  // --------------------------------------------------
-  // FINISH
-  // --------------------------------------------------
-
   const handleFinish = () => {
     router.back();
   };
-
-  // --------------------------------------------------
-  // UI
-  // --------------------------------------------------
 
   return (
     <KeyboardAvoidingView
@@ -214,24 +189,24 @@ export default function AddMedicine() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* HEADER */}
-
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.backButton}
             onPress={() => {
               if (addedCount > 0) {
                 Alert.alert(
-                  "Finish Adding Medicines?",
-                  `You have added ${addedCount} ${addedCount === 1 ? "medicine" : "medicines"
-                  } in this session.`,
+                  t("pharmacy.addMedicine.finishAdding"),
+                  `${t("pharmacy.addMedicine.addedInSession")} ${addedCount} ${addedCount === 1
+                    ? t("pharmacy.addMedicine.medicine")
+                    : t("pharmacy.addMedicine.medicines")
+                  }.`,
                   [
                     {
-                      text: "Stay",
+                      text: t("pharmacy.addMedicine.stay"),
                       style: "cancel",
                     },
                     {
-                      text: "Finish",
+                      text: t("pharmacy.addMedicine.finish"),
                       onPress: handleFinish,
                     },
                   ],
@@ -245,15 +220,15 @@ export default function AddMedicine() {
           </TouchableOpacity>
 
           <View style={{ flex: 1 }}>
-            <Text style={styles.headerTitle}>Add Medicine</Text>
+            <Text style={[styles.headerTitle, rtlText]}>
+              {t("pharmacy.addMedicine.title")}
+            </Text>
 
-            <Text style={styles.headerSubtitle}>
-              Add multiple medicines to pharmacy inventory
+            <Text style={[styles.headerSubtitle, rtlText]}>
+              {t("pharmacy.addMedicine.subtitle")}
             </Text>
           </View>
         </View>
-
-        {/* ADDED COUNT */}
 
         {addedCount > 0 && (
           <View style={styles.successBanner}>
@@ -262,127 +237,121 @@ export default function AddMedicine() {
             </View>
 
             <View style={{ flex: 1 }}>
-              <Text style={styles.successTitle}>
-                Medicines Added Successfully
+              <Text style={[styles.successTitle, rtlText]}>
+                {t("pharmacy.addMedicine.addedSuccessfully")}
               </Text>
 
-              <Text style={styles.successText}>
+              <Text style={[styles.successText, rtlText]}>
                 {addedCount}{" "}
-                {addedCount === 1 ? "medicine has" : "medicines have"} been
-                added. You can add more below.
+                {addedCount === 1
+                  ? t("pharmacy.addMedicine.medicineHas")
+                  : t("pharmacy.addMedicine.medicinesHave")}{" "}
+                {t("pharmacy.addMedicine.addedMoreBelow")}
               </Text>
             </View>
           </View>
         )}
-
-        {/* FORM CARD */}
 
         <View style={styles.formCard}>
           <View style={styles.iconContainer}>
             <Ionicons name="medical" size={32} color="#0D9488" />
           </View>
 
-          <Text style={styles.formTitle}>Medicine Information</Text>
+          <Text style={[styles.formTitle, rtlText]}>
+            {t("pharmacy.addMedicine.information")}
+          </Text>
 
-          {/* MEDICINE NAME */}
-
-          <Text style={styles.label}>Medicine Name</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("pharmacy.addMedicine.medicineName")}
+          </Text>
 
           <View style={styles.inputContainer}>
             <Ionicons name="medical-outline" size={20} color="#64748B" />
-
             <TextInput
               value={name}
               onChangeText={setName}
-              placeholder="e.g. Panadol"
+              placeholder={t("pharmacy.addMedicine.namePlaceholder")}
               placeholderTextColor="#94A3B8"
-              style={styles.input}
+              style={[styles.input, rtlText]}
             />
           </View>
 
-          {/* SALT */}
-
-          <Text style={styles.label}>Salt / Generic Name</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("pharmacy.addMedicine.salt")}
+          </Text>
 
           <View style={styles.inputContainer}>
             <Ionicons name="flask-outline" size={20} color="#64748B" />
-
             <TextInput
               value={salt}
               onChangeText={setSalt}
-              placeholder="e.g. Paracetamol"
+              placeholder={t("pharmacy.addMedicine.saltPlaceholder")}
               placeholderTextColor="#94A3B8"
-              style={styles.input}
+              style={[styles.input, rtlText]}
             />
           </View>
 
-          {/* STRENGTH */}
-
-          <Text style={styles.label}>Strength</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("pharmacy.addMedicine.strength")}
+          </Text>
 
           <View style={styles.inputContainer}>
             <Ionicons name="fitness-outline" size={20} color="#64748B" />
-
             <TextInput
               value={strength}
               onChangeText={setStrength}
-              placeholder="e.g. 500mg"
+              placeholder={t("pharmacy.addMedicine.strengthPlaceholder")}
               placeholderTextColor="#94A3B8"
-              style={styles.input}
+              style={[styles.input, rtlText]}
             />
           </View>
 
-          {/* MANUFACTURER */}
-
-          <Text style={styles.label}>Manufacturer</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("pharmacy.addMedicine.manufacturer")}
+          </Text>
 
           <View style={styles.inputContainer}>
             <Ionicons name="business-outline" size={20} color="#64748B" />
-
             <TextInput
               value={manufacturer}
               onChangeText={setManufacturer}
-              placeholder="e.g. GSK"
+              placeholder={t("pharmacy.addMedicine.manufacturerPlaceholder")}
               placeholderTextColor="#94A3B8"
-              style={styles.input}
+              style={[styles.input, rtlText]}
             />
           </View>
 
-          {/* PRICE */}
-
-          <Text style={styles.label}>Price (Rs)</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("pharmacy.addMedicine.price")}
+          </Text>
 
           <View style={styles.inputContainer}>
             <Ionicons name="cash-outline" size={20} color="#64748B" />
-
             <TextInput
               value={price}
               onChangeText={setPrice}
-              placeholder="e.g. 50"
+              placeholder={t("pharmacy.addMedicine.pricePlaceholder")}
               placeholderTextColor="#94A3B8"
               keyboardType="numeric"
               style={styles.input}
             />
           </View>
 
-          {/* STOCK */}
-
-          <Text style={styles.label}>Initial Stock</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("pharmacy.addMedicine.initialStock")}
+          </Text>
 
           <View style={styles.inputContainer}>
             <Ionicons name="cube-outline" size={20} color="#64748B" />
-
             <TextInput
               value={stock}
               onChangeText={setStock}
-              placeholder="e.g. 100"
+              placeholder={t("pharmacy.addMedicine.stockPlaceholder")}
               placeholderTextColor="#94A3B8"
               keyboardType="numeric"
               style={styles.input}
             />
           </View>
-
-          {/* ADD MEDICINE BUTTON */}
 
           <TouchableOpacity
             style={[styles.addButton, saving && styles.disabledButton]}
@@ -394,13 +363,12 @@ export default function AddMedicine() {
             ) : (
               <>
                 <Ionicons name="add-circle" size={22} color="#fff" />
-
-                <Text style={styles.addButtonText}>Add Medicine</Text>
+                <Text style={styles.addButtonText}>
+                  {t("pharmacy.addMedicine.addMedicine")}
+                </Text>
               </>
             )}
           </TouchableOpacity>
-
-          {/* FINISH BUTTON */}
 
           <TouchableOpacity
             style={[
@@ -422,31 +390,22 @@ export default function AddMedicine() {
                 addedCount === 0 && styles.disabledFinishButtonText,
               ]}
             >
-              Finish & Go Back
+              {t("pharmacy.addMedicine.finishGoBack")}
             </Text>
           </TouchableOpacity>
         </View>
 
-        {/* BOTTOM SPACE */}
-
-        <View style={{ height: 40 }} />
+        <View style={{ height: 120 }} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
-
-// --------------------------------------------------
-// STYLES
-// --------------------------------------------------
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#F4F7FC",
   },
-
-  // HEADER
-
   header: {
     backgroundColor: "#0D9488",
     paddingTop: 55,
@@ -457,7 +416,6 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 25,
     borderBottomRightRadius: 25,
   },
-
   backButton: {
     width: 42,
     height: 42,
@@ -467,21 +425,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginRight: 14,
   },
-
   headerTitle: {
     color: "#fff",
     fontSize: 24,
     fontWeight: "700",
   },
-
   headerSubtitle: {
     color: "#DBEAFE",
     marginTop: 4,
     fontSize: 13,
   },
-
-  // SUCCESS BANNER
-
   successBanner: {
     marginHorizontal: 16,
     marginTop: 16,
@@ -493,7 +446,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-
   successIcon: {
     width: 42,
     height: 42,
@@ -503,21 +455,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginRight: 12,
   },
-
   successTitle: {
     fontSize: 14,
     fontWeight: "700",
     color: "#166534",
   },
-
   successText: {
     fontSize: 12,
     color: "#15803D",
     marginTop: 3,
   },
-
-  // FORM CARD
-
   formCard: {
     backgroundColor: "#fff",
     margin: 16,
@@ -526,7 +473,6 @@ const styles = StyleSheet.create({
     padding: 18,
     elevation: 3,
   },
-
   iconContainer: {
     width: 60,
     height: 60,
@@ -537,7 +483,6 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     marginBottom: 10,
   },
-
   formTitle: {
     fontSize: 18,
     fontWeight: "700",
@@ -545,9 +490,6 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginBottom: 22,
   },
-
-  // LABEL
-
   label: {
     fontSize: 13,
     fontWeight: "600",
@@ -555,9 +497,6 @@ const styles = StyleSheet.create({
     marginBottom: 7,
     marginTop: 5,
   },
-
-  // INPUT
-
   inputContainer: {
     height: 52,
     borderWidth: 1,
@@ -569,16 +508,12 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     backgroundColor: "#F8FAFC",
   },
-
   input: {
     flex: 1,
     marginLeft: 10,
     color: "#0F172A",
     fontSize: 15,
   },
-
-  // ADD BUTTON
-
   addButton: {
     height: 54,
     borderRadius: 12,
@@ -588,20 +523,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
   },
-
   disabledButton: {
     opacity: 0.6,
   },
-
   addButtonText: {
     color: "#fff",
     fontWeight: "700",
     fontSize: 16,
     marginLeft: 8,
   },
-
-  // FINISH BUTTON
-
   finishButton: {
     height: 52,
     borderRadius: 12,
@@ -613,19 +543,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     backgroundColor: "#EFF6FF",
   },
-
   disabledFinishButton: {
     borderColor: "#E2E8F0",
     backgroundColor: "#F8FAFC",
   },
-
   finishButtonText: {
     color: "#0D9488",
     fontWeight: "700",
     fontSize: 15,
     marginLeft: 8,
   },
-
   disabledFinishButtonText: {
     color: "#94A3B8",
   },

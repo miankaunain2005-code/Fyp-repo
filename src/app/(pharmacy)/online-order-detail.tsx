@@ -1,5 +1,18 @@
+
+import BackButton from "@/src/components/BackButton";
+import DocShareCard from "@/src/components/DocShareCard";
 import { db } from "@/src/config/firebaseConfig";
 import { useAuth } from "@/src/context/AuthContext";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
+import { pharmacyBillHtml } from "@/src/utils/docExport";
+import { infoNotif } from "@/src/utils/notificationService";
+import {
+  dispensePaymentPatch,
+  markOrderCashReceived,
+  markOrderDelivered,
+  orderPayLabel,
+} from "@/src/utils/orderPayment";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import {
@@ -21,36 +34,34 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+
 export default function OnlineOrderDetail() {
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const rtlText = isUrdu
+    ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+    : {};
+
   const params = useLocalSearchParams<{
     orderId?: string | string[];
   }>();
+
   const { user, profile } = useAuth();
+
   const orderId = Array.isArray(params.orderId)
     ? params.orderId[0]
     : params.orderId;
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const [order, setOrder] = useState<any>(null);
 
   const [medicines, setMedicines] = useState<any[]>([]);
-
-  /*
-   * Pharmacist ka actual dispensing cart.
-   *
-   * Patient ki requested medicines automatically
-   * is cart mein add nahi hongi.
-   */
   const [cart, setCart] = useState<any[]>([]);
-
   const [search, setSearch] = useState("");
 
-  /*
-   *
-   * LOAD ORDER + MEDICINES
-   *
-   */
   useEffect(() => {
     loadData();
   }, [orderId]);
@@ -63,7 +74,10 @@ export default function OnlineOrderDetail() {
         console.log("ORDER ID MISSING");
         console.log("PARAMS:", params);
 
-        Alert.alert("Order Error", "Order ID is missing.");
+        Alert.alert(
+          t("pharmacy.onlineOrderDetail.orderError"),
+          t("pharmacy.onlineOrderDetail.orderIdMissing"),
+        );
 
         return;
       }
@@ -76,7 +90,6 @@ export default function OnlineOrderDetail() {
 
       if (!orderSnap.exists()) {
         console.log("ORDER NOT FOUND FOR ID:", orderId);
-
         return;
       }
 
@@ -100,24 +113,22 @@ export default function OnlineOrderDetail() {
     } catch (error) {
       console.log("ONLINE ORDER LOAD ERROR:", error);
 
-      Alert.alert("Error", "Unable to load online order.");
+      Alert.alert(
+        t("common.error"),
+        t("pharmacy.onlineOrderDetail.loadOrderFailed"),
+      );
     } finally {
       setLoading(false);
     }
   };
-  /*
-   *
-   * ADD MEDICINE TO DISPENSING CART
-   *
-   */
 
   const addToCart = (medicine: any, requestedQty?: number) => {
     const availableStock = Number(medicine.stock) || 0;
 
     if (availableStock <= 0) {
       Alert.alert(
-        "Out of Stock",
-        `${medicine.name} is currently out of stock.`,
+        t("pharmacy.onlineOrderDetail.outOfStock"),
+        t("pharmacy.onlineOrderDetail.medicineOutOfStock"),
       );
 
       return;
@@ -128,17 +139,13 @@ export default function OnlineOrderDetail() {
 
       const qtyToAdd = Number(requestedQty) > 0 ? Number(requestedQty) : 1;
 
-      /*
-       * Medicine already cart mein hai
-       */
-
       if (existing) {
         const newQty = Number(existing.qty) + qtyToAdd;
 
         if (newQty > availableStock) {
           Alert.alert(
-            "Stock Limit",
-            `Only ${availableStock} item(s) are available.`,
+            t("pharmacy.onlineOrderDetail.stockLimit"),
+            t("pharmacy.onlineOrderDetail.onlyItemsAvailable"),
           );
 
           return prev;
@@ -154,58 +161,31 @@ export default function OnlineOrderDetail() {
         );
       }
 
-      /*
-       * Requested quantity stock se zyada hai
-       */
-
       if (qtyToAdd > availableStock) {
         Alert.alert(
-          "Insufficient Stock",
-          `Only ${availableStock} item(s) are available.`,
+          t("pharmacy.onlineOrderDetail.insufficientStock"),
+          t("pharmacy.onlineOrderDetail.onlyItemsAvailable"),
         );
 
         return prev;
       }
 
-      /*
-       * New medicine add
-       */
-
       return [
         ...prev,
         {
           medicineId: medicine.id,
-
           name: medicine.name || "",
-
           salt: medicine.salt || "",
-
           strength: medicine.strength || "",
-
           price: Number(medicine.price) || 0,
-
           qty: qtyToAdd,
-
           stock: availableStock,
         },
       ];
     });
   };
 
-  /*
-   *
-   * ADD PATIENT REQUESTED MEDICINE
-   *
-   */
-
   const addRequestedMedicine = (requestedItem: any) => {
-    /*
-     * Inventory mein medicine find karo.
-     *
-     * Pehle medicineId,
-     * phir name se match.
-     */
-
     const medicine = medicines.find(
       (item) =>
         item.id === requestedItem.medicineId ||
@@ -215,8 +195,8 @@ export default function OnlineOrderDetail() {
 
     if (!medicine) {
       Alert.alert(
-        "Medicine Not Found",
-        `${requestedItem.name} is not available in pharmacy inventory.`,
+        t("pharmacy.onlineOrderDetail.medicineNotFound"),
+        t("pharmacy.onlineOrderDetail.medicineUnavailableInInventory"),
       );
 
       return;
@@ -224,35 +204,17 @@ export default function OnlineOrderDetail() {
 
     if (Number(medicine.stock) <= 0) {
       Alert.alert(
-        "Out of Stock",
-        `${medicine.name} is currently out of stock.`,
+        t("pharmacy.onlineOrderDetail.outOfStock"),
+        t("pharmacy.onlineOrderDetail.medicineOutOfStock"),
       );
 
       return;
     }
 
-    /*
-     * Pharmacist requested medicine
-     * dispensing cart mein add karega.
-     */
-
     addToCart(medicine, Number(requestedItem.qty) || 1);
   };
 
-  /*
-   *
-   * UPDATE CART QUANTITY
-   *
-   */
-
   const updateQty = (medicineId: string, value: string) => {
-    /*
-     * Empty string temporarily allow karte hain
-     * taake user TextInput edit kar sake.
-     *
-     * Final validation dispense ke waqt hogi.
-     */
-
     setCart((prev) =>
       prev.map((item) => {
         if (item.medicineId !== medicineId) {
@@ -267,33 +229,15 @@ export default function OnlineOrderDetail() {
     );
   };
 
-  /*
-   *
-   * REMOVE MEDICINE FROM CART
-   *
-   */
-
   const removeFromCart = (medicineId: string) => {
     setCart((prev) => prev.filter((item) => item.medicineId !== medicineId));
   };
-
-  /*
-   *
-   * CART TOTAL
-   *
-   */
 
   const total = useMemo(() => {
     return cart.reduce((sum, item) => {
       return sum + Number(item.price) * Number(item.qty || 0);
     }, 0);
   }, [cart]);
-
-  /*
-   *
-   * SEARCH INVENTORY
-   *
-   */
 
   const filteredMedicines = useMemo(() => {
     if (!search.trim()) {
@@ -310,15 +254,12 @@ export default function OnlineOrderDetail() {
     );
   }, [search, medicines]);
 
-  /*
-   *
-   * VALIDATE DISPENSING CART
-   *
-   */
-
   const validateCart = () => {
     if (cart.length === 0) {
-      Alert.alert("Cart Empty", "Please add medicines to dispense.");
+      Alert.alert(
+        t("pharmacy.onlineOrderDetail.cartEmpty"),
+        t("pharmacy.onlineOrderDetail.addMedicinesToDispense"),
+      );
 
       return false;
     }
@@ -328,51 +269,38 @@ export default function OnlineOrderDetail() {
 
       if (!medicine) {
         Alert.alert(
-          "Medicine Missing",
-          `${item.name} no longer exists in inventory.`,
+          t("pharmacy.onlineOrderDetail.medicineMissing"),
+          t("pharmacy.onlineOrderDetail.medicineNoLongerExists"),
         );
 
         return false;
       }
 
       const qty = Number(item.qty);
-
       const currentStock = Number(medicine.stock);
-
-      /*
-       * Quantity valid honi chahiye
-       */
 
       if (!Number.isFinite(qty) || qty <= 0) {
         Alert.alert(
-          "Invalid Quantity",
-          `Enter a valid quantity for ${item.name}.`,
+          t("pharmacy.onlineOrderDetail.invalidQuantity"),
+          t("pharmacy.onlineOrderDetail.enterValidQuantity"),
         );
 
         return false;
       }
-
-      /*
-       * Decimal quantity allow nahi
-       */
 
       if (!Number.isInteger(qty)) {
         Alert.alert(
-          "Invalid Quantity",
-          `Quantity for ${item.name} must be a whole number.`,
+          t("pharmacy.onlineOrderDetail.invalidQuantity"),
+          t("pharmacy.onlineOrderDetail.wholeNumberQuantity"),
         );
 
         return false;
       }
 
-      /*
-       * Stock check
-       */
-
       if (qty > currentStock) {
         Alert.alert(
-          "Insufficient Stock",
-          `${item.name} has only ${currentStock} item(s) available.`,
+          t("pharmacy.onlineOrderDetail.insufficientStock"),
+          t("pharmacy.onlineOrderDetail.stockAvailable"),
         );
 
         return false;
@@ -382,34 +310,20 @@ export default function OnlineOrderDetail() {
     return true;
   };
 
-  /*
-   *
-   * DISPENSE ORDER
-   *
-   * FLOW:
-   *
-   * 1. Stock deduct
-   * 2. Stock history create
-   * 3. Final bill generate
-   * 4. Order status = Dispensed
-   *
-   * Sab operations writeBatch mein
-   * hain, yani ek operation fail ho
-   * to partial data save nahi hoga.
-   *
-   */
-
   const dispenseOrder = async () => {
     if (!order) {
-      Alert.alert("Order Error", "Order information is missing.");
+      Alert.alert(
+        t("pharmacy.onlineOrderDetail.orderError"),
+        t("pharmacy.onlineOrderDetail.orderInformationMissing"),
+      );
 
       return;
     }
 
-    if (order.status === "Dispensed") {
+    if (order.status === "Dispensed" || order.status === "Delivered") {
       Alert.alert(
-        "Already Dispensed",
-        "This order has already been dispensed.",
+        t("pharmacy.onlineOrderDetail.alreadyDispensed"),
+        t("pharmacy.onlineOrderDetail.orderAlreadyDispensed"),
       );
 
       return;
@@ -418,6 +332,7 @@ export default function OnlineOrderDetail() {
     if (!validateCart()) {
       return;
     }
+
     if (busy.current) return;
     busy.current = true;
 
@@ -425,69 +340,44 @@ export default function OnlineOrderDetail() {
 
     try {
       const batch = writeBatch(db);
-
       const dispensedAt = Timestamp.now();
 
-      /*
-       *
-       * FINAL DISPENSED ITEMS
-       *
-       */
+      const payPatch = dispensePaymentPatch(order, total);
 
       const finalItems = cart.map((item) => ({
         medicineId: item.medicineId,
-
         name: item.name || "",
-
         salt: item.salt || "",
-
         strength: item.strength || "",
-
         price: Number(item.price) || 0,
-
         qty: Number(item.qty),
-
         subtotal: (Number(item.price) || 0) * Number(item.qty),
       }));
-
-      /*
-       *
-       * 1. DEDUCT MEDICINE STOCK
-       *
-       * 2. CREATE STOCK HISTORY
-       *
-       */
 
       for (const item of cart) {
         const medicine = medicines.find((m) => m.id === item.medicineId);
 
         if (!medicine) {
-          throw new Error(`${item.name} no longer exists in inventory.`);
+          throw new Error(
+            t("pharmacy.onlineOrderDetail.medicineNoLongerExists"),
+          );
         }
 
         const currentStock = Number(medicine.stock);
-
         const dispenseQty = Number(item.qty);
-
         const remainingStock = currentStock - dispenseQty;
 
         if (remainingStock < 0) {
-          throw new Error(`Insufficient stock for ${item.name}.`);
+          throw new Error(
+            t("pharmacy.onlineOrderDetail.insufficientStockForMedicine"),
+          );
         }
-
-        /*
-         * MEDICINE STOCK UPDATE
-         */
 
         const medicineRef = doc(db, "medicines", item.medicineId);
 
         batch.update(medicineRef, {
           stock: remainingStock,
         });
-
-        /*
-         * STOCK HISTORY
-         */
 
         const historyRef = doc(collection(db, "stockHistory"));
 
@@ -511,109 +401,87 @@ export default function OnlineOrderDetail() {
         });
       }
 
-      /*
-       *
-       * 3. GENERATE FINAL BILL
-       *
-       */
-
       const billRef = doc(collection(db, "bills"));
 
       batch.set(billRef, {
-        /*
-         * Basic Bill Information
-         */
-
         billNumber: `ON-${Date.now()}`,
-
         source: "online",
-
         status: "Dispensed",
-
-        /*
-         * Relationship
-         */
-
         orderId: order.id,
-
         userId: order.userId || "",
-
         patientId: order.patientId || "",
-
-        /*
-         * Patient Information
-         */
-
         patientName: order.patientName || "",
-
         patientPhone: order.patientPhone || "",
-
         deliveryAddress: order.deliveryAddress || "",
-
-        /*
-         * Actual Dispensed Medicines
-         */
-
         items: finalItems,
-
-        /*
-         * Financial Information
-         */
-
+        pharmacistId: user?.uid || "",
+        pharmacistName:
+          profile?.name || user?.email?.split("@")[0] || "Pharmacist",
         total: Number(total),
-
-        /*
-         * Dates
-         */
-
         createdAt: dispensedAt,
-
         dispensedAt: dispensedAt,
+        paymentMethod: order.paymentMethod || "",
+        paymentStatus:
+          (payPatch as any).paymentStatus || order.paymentStatus || "",
       });
-
-      /*
-       *
-       * 4. UPDATE ORIGINAL ORDER
-       *
-       */
 
       const orderRef = doc(db, "orders", order.id);
 
       batch.update(orderRef, {
+        ...payPatch,
         status: "Dispensed",
-
-        /*
-         * Actual medicines jo pharmacist
-         * ne dispense ki hain.
-         *
-         * Original order.items patient ki
-         * requested medicines rahengi.
-         */
-
         dispensedItems: finalItems,
-
         dispensedTotal: Number(total),
-
         billId: billRef.id,
-
+        dispensedById: user?.uid || "",
+        dispensedByName:
+          profile?.name || user?.email?.split("@")[0] || "Pharmacist",
         dispensedAt: dispensedAt,
       });
 
-      /*
-       *
-       * COMMIT ALL OPERATIONS
-       *
-       */
+      const rxIds = new Set<string>([
+        ...(((order as any).prescriptionIds || []) as string[]),
+        ...(((order as any).items || []) as any[])
+          .map((i) => i.prescriptionId)
+          .filter(Boolean),
+      ]);
+
+      rxIds.forEach((rxId) => {
+        batch.update(doc(db, "prescriptions", rxId), {
+          dispensedAtPharmacy: true,
+          dispensedAt: dispensedAt,
+          dispensedVia: "online",
+          dispensedOrderId: order.id,
+        });
+      });
+
+      if (order.userId) {
+        batch.set(
+          doc(collection(db, "notifications")),
+          infoNotif(
+            {
+              toUid: order.userId,
+              title: t("pharmacy.onlineOrderDetail.orderReadyNotification"),
+              body:
+                order.paymentMethod === "online"
+                  ? t("pharmacy.onlineOrderDetail.onlinePaymentNotification")
+                  : t("pharmacy.onlineOrderDetail.cashPaymentNotification"),
+              refType: "order",
+              refId: order.id,
+            },
+            user?.uid || "",
+          ),
+        );
+      }
 
       await batch.commit();
 
       Alert.alert(
-        "Order Dispensed ✅",
-        "Bill has been generated and medicines have been dispensed successfully.",
+        t("pharmacy.onlineOrderDetail.orderDispensedSuccess"),
+        t("pharmacy.onlineOrderDetail.billGeneratedSuccessfully"),
         [
           {
-            text: "OK",
-
+            text: t("common.ok"),
             onPress: () => router.replace("/(pharmacy)/online-orders"),
           },
         ],
@@ -622,12 +490,59 @@ export default function OnlineOrderDetail() {
       console.log("DISPENSE ORDER ERROR:", error);
 
       Alert.alert(
-        "Dispensing Failed",
-        error?.message || "Unable to dispense this order.",
+        t("pharmacy.onlineOrderDetail.dispensingFailed"),
+        error?.message || t("pharmacy.onlineOrderDetail.unableToDispense"),
       );
     } finally {
       busy.current = false;
       setSaving(false);
+    }
+  };
+
+  const me = {
+    uid: user?.uid || "",
+    name: profile?.name || user?.email?.split("@")[0] || "Pharmacist",
+    role: "pharmacy",
+  };
+
+  const cashReceived = () => {
+    Alert.alert(
+      t("pharmacy.onlineOrderDetail.cashReceived"),
+      t("pharmacy.onlineOrderDetail.confirmCashAndDelivery"),
+      [
+        {
+          text: t("common.no"),
+          style: "cancel",
+        },
+        {
+          text: t("common.yes"),
+          onPress: async () => {
+            try {
+              await markOrderCashReceived(order, me);
+              await loadData();
+            } catch (e) {
+              console.log(e);
+              Alert.alert(
+                t("common.error"),
+                t("pharmacy.onlineOrderDetail.updateFailed"),
+              );
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const deliverOrder = async () => {
+    try {
+      await markOrderDelivered(order, me.uid);
+      await loadData();
+    } catch (e) {
+      console.log(e);
+      Alert.alert(
+        t("common.error"),
+        t("pharmacy.onlineOrderDetail.updateFailed"),
+      );
     }
   };
 
@@ -639,79 +554,192 @@ export default function OnlineOrderDetail() {
     );
   }
 
-  /*
-   *
-   * ORDER NOT FOUND
-   *
-   */
-
   if (!order) {
     return (
       <View style={styles.center}>
         <Ionicons name="alert-circle-outline" size={70} color="#94A3B8" />
-
-        <Text style={styles.notFound}>Order not found.</Text>
+        <Text style={[styles.notFound, rtlText]}>
+          {t("pharmacy.onlineOrderDetail.orderNotFound")}
+        </Text>
       </View>
     );
   }
 
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      {/* ================= HEADER ================= */}
-
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color="#fff" />
-        </TouchableOpacity>
+        <BackButton />
 
-        <View
-          style={{
-            marginLeft: 14,
-          }}
-        >
-          <Text style={styles.headerTitle}>Online Order</Text>
+        <View style={{ marginLeft: 14 }}>
+          <Text style={[styles.headerTitle, rtlText]}>
+            {t("pharmacy.onlineOrderDetail.title")}
+          </Text>
 
-          <Text style={styles.headerSub}>Order ID: {order.id.slice(0, 8)}</Text>
+          <Text style={styles.headerSub}>
+            {t("pharmacy.onlineOrderDetail.orderId")}: {order.id.slice(0, 8)}
+          </Text>
         </View>
       </View>
 
-      {/* ================= PATIENT INFO ================= */}
-
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>👤 Patient Information</Text>
+        <Text style={[styles.cardTitle, rtlText]}>
+          👤 {t("pharmacy.onlineOrderDetail.patientInformation")}
+        </Text>
 
-        <Text style={styles.info}>{order.patientName || "Patient"}</Text>
+        <Text style={[styles.info, rtlText]}>
+          {order.patientName || t("pharmacy.onlineOrderDetail.patient")}
+        </Text>
+
+        <Text style={[styles.subInfo, rtlText]}>
+          {t("pharmacy.onlineOrderDetail.patientId")}:{" "}
+          {order.patientId || "N/A"}
+        </Text>
 
         <Text style={styles.subInfo}>
-          Patient ID: {order.patientId || "N/A"}
-        </Text>
-
-        <Text style={styles.subInfo}>📞 {order.patientPhone || "N/A"}</Text>
-      </View>
-
-      {/* ================= DELIVERY ADDRESS ================= */}
-
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>📍 Delivery Address</Text>
-
-        <Text style={styles.address}>
-          {order.deliveryAddress || "Address not available"}
+          📞 {order.patientPhone || "N/A"}
         </Text>
       </View>
 
-      {/* ================= REQUESTED MEDICINES ================= */}
+      <View style={styles.card}>
+        <Text style={[styles.cardTitle, rtlText]}>
+          📍 {t("pharmacy.onlineOrderDetail.deliveryAddress")}
+        </Text>
+
+        <Text style={[styles.address, rtlText]}>
+          {order.deliveryAddress ||
+            t("pharmacy.onlineOrderDetail.addressUnavailable")}
+        </Text>
+      </View>
+
+      {!!order.billId && (
+        <DocShareCard
+          icon="receipt"
+          title={t("pharmacy.onlineOrderDetail.pharmacyBill")}
+          subtitle={`Rs ${Number(order.dispensedTotal || 0).toFixed(0)}`}
+          fileName={`Pharmacy_Bill_${order.id.slice(0, 8).toUpperCase()}`}
+          build={async () => {
+            const s = await getDoc(doc(db, "bills", order.billId));
+            return pharmacyBillHtml({ id: s.id, ...(s.data() as any) });
+          }}
+        />
+      )}
+
+      {!!order.paymentMethod && (
+        <View style={styles.card}>
+          <Text style={[styles.cardTitle, rtlText]}>
+            💳 {t("pharmacy.onlineOrderDetail.payment")}
+          </Text>
+
+          <Text style={[styles.info, rtlText]}>
+            {order.paymentMethod === "cod"
+              ? t("pharmacy.onlineOrderDetail.cashOnDelivery")
+              : `${t("pharmacy.onlineOrderDetail.online")}${order.paymentGateway ? " • " + order.paymentGateway : ""
+              }`}
+          </Text>
+
+          {!!orderPayLabel(order) && (
+            <View
+              style={{
+                alignSelf: "flex-start",
+                backgroundColor: orderPayLabel(order)!.bg,
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 14,
+                marginTop: 8,
+              }}
+            >
+              <Text
+                style={{
+                  color: orderPayLabel(order)!.fg,
+                  fontWeight: "800",
+                  fontSize: 12,
+                }}
+              >
+                {orderPayLabel(order)!.label}
+              </Text>
+            </View>
+          )}
+
+          {order.paymentMethod === "online" &&
+            order.paymentStatus === "Awaiting Bill" && (
+              <Text style={[styles.subInfo, rtlText]}>
+                {t("pharmacy.onlineOrderDetail.payOnlineAfterDispensing")}
+              </Text>
+            )}
+
+          {order.paymentStatus === "Payment Due" && (
+            <Text style={[styles.subInfo, rtlText]}>
+              {t("pharmacy.onlineOrderDetail.waitingForPatientPayment")}
+            </Text>
+          )}
+
+          {order.paymentStatus === "Pending Verification" && (
+            <Text style={[styles.subInfo, rtlText]}>
+              {t("pharmacy.onlineOrderDetail.tidVerificationMessage")}
+            </Text>
+          )}
+
+          {order.paymentStatus === "Rejected" &&
+            !!order.paymentRejectReason && (
+              <Text style={[styles.subInfo, rtlText]}>
+                {t("pharmacy.onlineOrderDetail.rejectionReason")}:{" "}
+                {order.paymentRejectReason}
+              </Text>
+            )}
+
+          {order.status === "Dispensed" &&
+            order.paymentMethod === "cod" &&
+            order.paymentStatus !== "Paid" && (
+              <TouchableOpacity
+                style={{
+                  backgroundColor: "#16A34A",
+                  height: 48,
+                  borderRadius: 12,
+                  justifyContent: "center",
+                  alignItems: "center",
+                  marginTop: 14,
+                }}
+                onPress={cashReceived}
+              >
+                <Text style={{ color: "#fff", fontWeight: "800" }}>
+                  {t("pharmacy.onlineOrderDetail.cashReceivedDelivered")}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+          {order.status === "Dispensed" &&
+            order.paymentMethod === "online" &&
+            order.paymentStatus === "Paid" && (
+              <TouchableOpacity
+                style={{
+                  backgroundColor: "#0D9488",
+                  height: 48,
+                  borderRadius: 12,
+                  justifyContent: "center",
+                  alignItems: "center",
+                  marginTop: 14,
+                }}
+                onPress={deliverOrder}
+              >
+                <Text style={{ color: "#fff", fontWeight: "800" }}>
+                  {t("pharmacy.onlineOrderDetail.markDelivered")}
+                </Text>
+              </TouchableOpacity>
+            )}
+        </View>
+      )}
 
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>💊 Patient Requested Medicines</Text>
+        <Text style={[styles.cardTitle, rtlText]}>
+          💊 {t("pharmacy.onlineOrderDetail.patientRequestedMedicines")}
+        </Text>
 
         {!order.items || order.items.length === 0 ? (
-          <Text style={styles.emptyText}>No requested medicines found.</Text>
+          <Text style={[styles.emptyText, rtlText]}>
+            {t("pharmacy.onlineOrderDetail.noRequestedMedicines")}
+          </Text>
         ) : (
           order.items.map((item: any, index: number) => {
-            /*
-             * Find same medicine in inventory
-             */
-
             const inventoryMedicine = medicines.find(
               (m) =>
                 m.id === item.medicineId ||
@@ -723,12 +751,11 @@ export default function OnlineOrderDetail() {
               inventoryMedicine && Number(inventoryMedicine.stock) > 0;
 
             return (
-              <View key={item.medicineId || index} style={styles.requestedItem}>
-                <View
-                  style={{
-                    flex: 1,
-                  }}
-                >
+              <View
+                key={item.medicineId || index}
+                style={styles.requestedItem}
+              >
+                <View style={{ flex: 1 }}>
                   <Text style={styles.medName}>{item.name}</Text>
 
                   {!!item.salt && (
@@ -739,8 +766,9 @@ export default function OnlineOrderDetail() {
                     <Text style={styles.medSalt}>{item.strength}</Text>
                   )}
 
-                  <Text style={styles.requestQty}>
-                    Requested Qty: {item.qty}
+                  <Text style={[styles.requestQty, rtlText]}>
+                    {t("pharmacy.onlineOrderDetail.requestedQuantity")}:{" "}
+                    {item.qty}
                   </Text>
                 </View>
 
@@ -750,12 +778,15 @@ export default function OnlineOrderDetail() {
                     onPress={() => addRequestedMedicine(item)}
                   >
                     <Ionicons name="add" size={18} color="#fff" />
-
-                    <Text style={styles.addRequestedText}>Add</Text>
+                    <Text style={styles.addRequestedText}>
+                      {t("common.add")}
+                    </Text>
                   </TouchableOpacity>
                 ) : (
                   <View style={styles.outBadge}>
-                    <Text style={styles.outText}>OUT OF STOCK</Text>
+                    <Text style={styles.outText}>
+                      {t("pharmacy.onlineOrderDetail.outOfStockBadge")}
+                    </Text>
                   </View>
                 )}
               </View>
@@ -764,29 +795,26 @@ export default function OnlineOrderDetail() {
         )}
       </View>
 
-      {/* ================= MANUAL INVENTORY ================= */}
-
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>➕ Add Medicine Manually</Text>
+        <Text style={[styles.cardTitle, rtlText]}>
+          ➕ {t("pharmacy.onlineOrderDetail.addMedicineManually")}
+        </Text>
 
         <View style={styles.searchBox}>
           <Ionicons name="search" size={20} color="#64748B" />
 
           <TextInput
-            placeholder="Search medicine..."
+            placeholder={t("pharmacy.onlineOrderDetail.searchMedicine")}
             value={search}
             onChangeText={setSearch}
-            style={styles.searchInput}
+            style={[styles.searchInput, rtlText]}
+            placeholderTextColor="#94A3B8"
           />
         </View>
 
         {filteredMedicines.map((medicine: any) => (
           <View key={medicine.id} style={styles.inventoryRow}>
-            <View
-              style={{
-                flex: 1,
-              }}
-            >
+            <View style={{ flex: 1 }}>
               <Text style={styles.medName}>{medicine.name}</Text>
 
               {!!medicine.salt && (
@@ -797,7 +825,9 @@ export default function OnlineOrderDetail() {
                 <Text style={styles.medSalt}>{medicine.strength}</Text>
               )}
 
-              <Text style={styles.stockText}>Stock: {medicine.stock}</Text>
+              <Text style={styles.stockText}>
+                {t("pharmacy.onlineOrderDetail.stock")}: {medicine.stock}
+              </Text>
 
               <Text style={styles.priceText}>Rs {medicine.price}</Text>
             </View>
@@ -806,37 +836,35 @@ export default function OnlineOrderDetail() {
               disabled={Number(medicine.stock) <= 0}
               style={[
                 styles.manualAddBtn,
-
                 Number(medicine.stock) <= 0 && styles.disabledBtn,
               ]}
               onPress={() => addToCart(medicine)}
             >
               <Ionicons name="cart" size={18} color="#fff" />
-
-              <Text style={styles.manualAddText}>Add</Text>
+              <Text style={styles.manualAddText}>{t("common.add")}</Text>
             </TouchableOpacity>
           </View>
         ))}
       </View>
 
-      {/* ================= DISPENSING CART ================= */}
-
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>🛒 Dispensing Cart</Text>
+        <Text style={[styles.cardTitle, rtlText]}>
+          🛒 {t("pharmacy.onlineOrderDetail.dispensingCart")}
+        </Text>
 
         {cart.length === 0 ? (
-          <Text style={styles.emptyText}>No medicines added yet.</Text>
+          <Text style={[styles.emptyText, rtlText]}>
+            {t("pharmacy.onlineOrderDetail.noMedicinesAdded")}
+          </Text>
         ) : (
           cart.map((item) => (
             <View key={item.medicineId} style={styles.cartItem}>
-              <View
-                style={{
-                  flex: 1,
-                }}
-              >
+              <View style={{ flex: 1 }}>
                 <Text style={styles.medName}>{item.name}</Text>
 
-                {!!item.salt && <Text style={styles.medSalt}>{item.salt}</Text>}
+                {!!item.salt && (
+                  <Text style={styles.medSalt}>{item.salt}</Text>
+                )}
 
                 {!!item.strength && (
                   <Text style={styles.medSalt}>{item.strength}</Text>
@@ -849,14 +877,20 @@ export default function OnlineOrderDetail() {
                 <TextInput
                   value={String(item.qty)}
                   keyboardType="number-pad"
-                  onChangeText={(value) => updateQty(item.medicineId, value)}
+                  onChangeText={(value) =>
+                    updateQty(item.medicineId, value)
+                  }
                   style={styles.qtyInput}
                 />
 
                 <TouchableOpacity
                   onPress={() => removeFromCart(item.medicineId)}
                 >
-                  <Ionicons name="trash-outline" size={24} color="#DC2626" />
+                  <Ionicons
+                    name="trash-outline"
+                    size={24}
+                    color="#DC2626"
+                  />
                 </TouchableOpacity>
               </View>
             </View>
@@ -864,15 +898,13 @@ export default function OnlineOrderDetail() {
         )}
       </View>
 
-      {/* ================= TOTAL ================= */}
-
       <View style={styles.totalCard}>
-        <Text style={styles.totalLabel}>Dispensed Total</Text>
+        <Text style={[styles.totalLabel, rtlText]}>
+          {t("pharmacy.onlineOrderDetail.dispensedTotal")}
+        </Text>
 
         <Text style={styles.totalValue}>Rs {total.toFixed(0)}</Text>
       </View>
-
-      {/* ================= DISPENSE BUTTON ================= */}
 
       <TouchableOpacity
         style={[styles.dispenseBtn, saving && styles.disabledBtn]}
@@ -884,46 +916,34 @@ export default function OnlineOrderDetail() {
         ) : (
           <>
             <Ionicons name="checkmark-circle" size={22} color="#fff" />
-
-            <Text style={styles.dispenseBtnText}>Generate Bill & Dispense</Text>
+            <Text style={styles.dispenseBtnText}>
+              {t("pharmacy.onlineOrderDetail.generateBillAndDispense")}
+            </Text>
           </>
         )}
       </TouchableOpacity>
 
-      <View
-        style={{
-          height: 80,
-        }}
-      />
+      <View style={{ height: 120 }} />
     </ScrollView>
   );
 }
-
-/*
- *
- * STYLES
- *
- */
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#EEF5FF",
   },
-
   center: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
   },
-
   notFound: {
     marginTop: 15,
     fontSize: 17,
     fontWeight: "700",
     color: "#64748B",
   },
-
   header: {
     backgroundColor: "#0D9488",
     paddingTop: 55,
@@ -934,7 +954,6 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 28,
     borderBottomRightRadius: 28,
   },
-
   backBtn: {
     width: 42,
     height: 42,
@@ -943,19 +962,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-
   headerTitle: {
     color: "#fff",
     fontSize: 22,
     fontWeight: "800",
   },
-
   headerSub: {
     color: "#DBEAFE",
     marginTop: 4,
     fontSize: 12,
   },
-
   card: {
     backgroundColor: "#fff",
     marginHorizontal: 15,
@@ -964,30 +980,25 @@ const styles = StyleSheet.create({
     padding: 16,
     elevation: 4,
   },
-
   cardTitle: {
     fontSize: 17,
     fontWeight: "800",
     color: "#0F172A",
     marginBottom: 12,
   },
-
   info: {
     fontSize: 17,
     fontWeight: "700",
     color: "#0F172A",
   },
-
   subInfo: {
     color: "#64748B",
     marginTop: 5,
   },
-
   address: {
     color: "#475569",
     lineHeight: 22,
   },
-
   requestedItem: {
     borderTopWidth: 1,
     borderTopColor: "#F1F5F9",
@@ -996,26 +1007,22 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-
   medName: {
     fontSize: 16,
     fontWeight: "700",
     color: "#0F172A",
   },
-
   medSalt: {
     color: "#64748B",
     marginTop: 3,
     fontSize: 13,
   },
-
   requestQty: {
     color: "#0D9488",
     marginTop: 6,
     fontWeight: "600",
     fontSize: 13,
   },
-
   addRequestedBtn: {
     backgroundColor: "#0D9488",
     paddingHorizontal: 12,
@@ -1024,26 +1031,22 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-
   addRequestedText: {
     color: "#fff",
     marginLeft: 4,
     fontWeight: "700",
   },
-
   outBadge: {
     backgroundColor: "#FEE2E2",
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 10,
   },
-
   outText: {
     color: "#DC2626",
     fontSize: 10,
     fontWeight: "800",
   },
-
   searchBox: {
     height: 50,
     backgroundColor: "#F8FAFC",
@@ -1055,13 +1058,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 12,
   },
-
   searchInput: {
     flex: 1,
     marginLeft: 8,
     color: "#0F172A",
   },
-
   inventoryRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1069,19 +1070,16 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: "#F1F5F9",
   },
-
   stockText: {
     marginTop: 4,
     color: "#64748B",
     fontSize: 12,
   },
-
   priceText: {
     marginTop: 4,
     color: "#16A34A",
     fontWeight: "700",
   },
-
   manualAddBtn: {
     backgroundColor: "#16A34A",
     paddingHorizontal: 12,
@@ -1091,23 +1089,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-
   manualAddText: {
     color: "#fff",
     marginLeft: 5,
     fontWeight: "700",
   },
-
   disabledBtn: {
     opacity: 0.5,
   },
-
   emptyText: {
     color: "#94A3B8",
     textAlign: "center",
     paddingVertical: 15,
   },
-
   cartItem: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -1116,12 +1110,10 @@ const styles = StyleSheet.create({
     borderTopColor: "#F1F5F9",
     paddingVertical: 12,
   },
-
   cartRight: {
     flexDirection: "row",
     alignItems: "center",
   },
-
   qtyInput: {
     width: 55,
     height: 42,
@@ -1132,7 +1124,6 @@ const styles = StyleSheet.create({
     marginRight: 12,
     color: "#0F172A",
   },
-
   totalCard: {
     backgroundColor: "#fff",
     margin: 15,
@@ -1143,19 +1134,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     elevation: 4,
   },
-
   totalLabel: {
     fontSize: 18,
     fontWeight: "800",
     color: "#0F172A",
   },
-
   totalValue: {
     fontSize: 24,
     fontWeight: "800",
     color: "#0D9488",
   },
-
   dispenseBtn: {
     height: 56,
     marginHorizontal: 15,
@@ -1165,7 +1153,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
   },
-
   dispenseBtnText: {
     color: "#fff",
     fontSize: 16,

@@ -19,7 +19,10 @@ import {
     View,
 } from "react-native";
 
+import BackButton from "@/src/components/BackButton";
 import { db } from "@/src/config/firebaseConfig";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { getAllLabTests, seedLabTests } from "@/src/utils/labService";
 
 type Param = {
@@ -51,6 +54,13 @@ const emptyParam = (): Param => ({
 });
 
 export default function Catalog() {
+    const { t } = useTranslation();
+    const { isUrdu } = useLanguage();
+
+    const rtlText = isUrdu
+        ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+        : {};
+
     const [tests, setTests] = useState<LabTest[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -68,7 +78,7 @@ export default function Catalog() {
             setTests((await getAllLabTests()) as LabTest[]);
         } catch (error) {
             console.log("[catalog load]", error);
-            Alert.alert("Unable to Load Tests", "Please try again.");
+            Alert.alert(t("lab.catalog.loadFailed"), t("lab.catalog.tryAgain"));
         } finally {
             setLoading(false);
         }
@@ -97,10 +107,8 @@ export default function Catalog() {
                 ? test.parameters.map((parameter) => ({
                     name: parameter.name || "",
                     unit: parameter.unit || "",
-                    low:
-                        parameter.low == null ? "" : String(parameter.low),
-                    high:
-                        parameter.high == null ? "" : String(parameter.high),
+                    low: parameter.low == null ? "" : String(parameter.low),
+                    high: parameter.high == null ? "" : String(parameter.high),
                 }))
                 : [emptyParam()]
         );
@@ -127,13 +135,13 @@ export default function Catalog() {
 
     const save = async () => {
         if (!name.trim()) {
-            Alert.alert("Required Field", "Please enter a test name.");
+            Alert.alert(t("lab.catalog.requiredField"), t("lab.catalog.enterTestName"));
             return;
         }
 
         const numericPrice = Number(price);
         if (price.trim() === "" || !Number.isFinite(numericPrice) || numericPrice < 0) {
-            Alert.alert("Invalid Price", "Please enter a valid price.");
+            Alert.alert(t("lab.catalog.invalidPrice"), t("lab.catalog.validPrice"));
             return;
         }
 
@@ -147,18 +155,16 @@ export default function Catalog() {
         for (const parameter of params) {
             if (!parameter.name.trim()) continue;
 
-            const low =
-                parameter.low.trim() === "" ? null : Number(parameter.low);
-            const high =
-                parameter.high.trim() === "" ? null : Number(parameter.high);
+            const low = parameter.low.trim() === "" ? null : Number(parameter.low);
+            const high = parameter.high.trim() === "" ? null : Number(parameter.high);
 
             if (
                 (low !== null && !Number.isFinite(low)) ||
                 (high !== null && !Number.isFinite(high))
             ) {
                 Alert.alert(
-                    "Invalid Range",
-                    `Please enter valid numeric ranges for "${parameter.name}".`
+                    t("lab.catalog.invalidRange"),
+                    `${t("lab.catalog.validRanges")} "${parameter.name}".`
                 );
                 return;
             }
@@ -173,8 +179,8 @@ export default function Catalog() {
 
         if (cleanParameters.length === 0) {
             Alert.alert(
-                "Required Field",
-                "Please add at least one test parameter."
+                t("lab.catalog.requiredField"),
+                t("lab.catalog.addParameterRequired")
             );
             return;
         }
@@ -196,7 +202,6 @@ export default function Catalog() {
                     category: category.trim() || "General",
                     price: numericPrice,
                     parameters: cleanParameters,
-                    // Editing a test keeps its current status. New tests start active.
                     active: existingTest ? existingTest.active !== false : true,
                     ...(editId ? {} : { createdAt: serverTimestamp() }),
                     updatedAt: serverTimestamp(),
@@ -206,13 +211,10 @@ export default function Catalog() {
 
             setOpen(false);
             await load();
-            Alert.alert("Saved", "The lab test has been saved successfully.");
+            Alert.alert(t("lab.catalog.saved"), t("lab.catalog.savedSuccessfully"));
         } catch (error) {
             console.log("[catalog save]", error);
-            Alert.alert(
-                "Save Failed",
-                "The test could not be saved. Check your Firestore rules and lab account role."
-            );
+            Alert.alert(t("lab.catalog.saveFailed"), t("lab.catalog.saveError"));
         } finally {
             setSaving(false);
         }
@@ -222,14 +224,16 @@ export default function Catalog() {
         const nextActive = test.active === false;
 
         Alert.alert(
-            nextActive ? "Activate Test?" : "Deactivate Test?",
+            nextActive ? t("lab.catalog.activateTitle") : t("lab.catalog.deactivateTitle"),
             nextActive
-                ? "This test will be marked as available again."
-                : "This test will be temporarily unavailable. You can activate it again later.",
+                ? t("lab.catalog.activateMessage")
+                : t("lab.catalog.deactivateMessage"),
             [
-                { text: "Cancel", style: "cancel" },
+                { text: t("lab.catalog.cancel"), style: "cancel" },
                 {
-                    text: nextActive ? "Activate" : "Deactivate",
+                    text: nextActive
+                        ? t("lab.catalog.activate")
+                        : t("lab.catalog.deactivate"),
                     onPress: async () => {
                         try {
                             await updateDoc(doc(db, "labTests", test.id), {
@@ -239,7 +243,10 @@ export default function Catalog() {
                             await load();
                         } catch (error) {
                             console.log("[catalog status]", error);
-                            Alert.alert("Update Failed", "The test status could not be changed.");
+                            Alert.alert(
+                                t("lab.catalog.updateFailed"),
+                                t("lab.catalog.statusUpdateError")
+                            );
                         }
                     },
                 },
@@ -249,23 +256,28 @@ export default function Catalog() {
 
     const deleteTest = (test: LabTest) => {
         Alert.alert(
-            "Delete Test?",
-            `“${test.name || "This test"}” will be removed from the lab test catalog. Patient orders and reports in other collections will not be deleted by this action. However, any screen that loads test details from this catalog may no longer find them.`,
+            t("lab.catalog.deleteTitle"),
+            `“${test.name || t("lab.catalog.unnamedTest")}” ${t("lab.catalog.deleteMessage")}`,
             [
-                { text: "Cancel", style: "cancel" },
+                { text: t("lab.catalog.cancel"), style: "cancel" },
                 {
-                    text: "Delete Test",
+                    text: t("lab.catalog.deleteTest"),
                     style: "destructive",
                     onPress: async () => {
                         try {
                             await deleteDoc(doc(db, "labTests", test.id));
-                            setTests((current) => current.filter((item) => item.id !== test.id));
-                            Alert.alert("Deleted", "The test was removed from the catalog.");
+                            setTests((current) =>
+                                current.filter((item) => item.id !== test.id)
+                            );
+                            Alert.alert(
+                                t("lab.catalog.deleted"),
+                                t("lab.catalog.deletedSuccessfully")
+                            );
                         } catch (error) {
                             console.log("[catalog delete]", error);
                             Alert.alert(
-                                "Delete Failed",
-                                "The test could not be deleted. Confirm that your Firestore rules allow lab users to delete labTests."
+                                t("lab.catalog.deleteFailed"),
+                                t("lab.catalog.deleteError")
                             );
                         }
                     },
@@ -278,10 +290,16 @@ export default function Catalog() {
         try {
             await seedLabTests();
             await load();
-            Alert.alert("Sample Tests Added", "Sample tests have been loaded.");
+            Alert.alert(
+                t("lab.catalog.samplesAdded"),
+                t("lab.catalog.samplesLoaded")
+            );
         } catch (error) {
             console.log("[catalog seed]", error);
-            Alert.alert("Unable to Add Samples", "Please check your Firestore rules and try again.");
+            Alert.alert(
+                t("lab.catalog.samplesFailed"),
+                t("lab.catalog.samplesError")
+            );
         }
     };
 
@@ -302,43 +320,45 @@ export default function Catalog() {
             >
                 <View style={styles.header}>
                     <View style={styles.headerIcon}>
+                        <BackButton tone="light" />
                         <Ionicons name="flask" size={25} color="#FFFFFF" />
                     </View>
-                    <Text style={styles.headerTitle}>Test Catalog</Text>
-                    <Text style={styles.headerSubtitle}>
-                        Manage your hospitals laboratory tests
+                    <Text style={[styles.headerTitle, rtlText]}>{t("lab.catalog.title")}</Text>
+                    <Text style={[styles.headerSubtitle, rtlText]}>
+                        {t("lab.catalog.subtitle")}
                     </Text>
+
                     <View style={styles.headerSummary}>
                         <View style={styles.summaryItem}>
                             <Text style={styles.summaryNumber}>{tests.length}</Text>
-                            <Text style={styles.summaryLabel}>Total tests</Text>
+                            <Text style={styles.summaryLabel}>{t("lab.catalog.totalTests")}</Text>
                         </View>
                         <View style={styles.summaryDivider} />
                         <View style={styles.summaryItem}>
                             <Text style={styles.summaryNumber}>
                                 {tests.filter((test) => test.active !== false).length}
                             </Text>
-                            <Text style={styles.summaryLabel}>Active</Text>
+                            <Text style={styles.summaryLabel}>{t("lab.catalog.active")}</Text>
                         </View>
                         <View style={styles.summaryDivider} />
                         <View style={styles.summaryItem}>
                             <Text style={styles.summaryNumber}>
                                 {tests.filter((test) => test.active === false).length}
                             </Text>
-                            <Text style={styles.summaryLabel}>Inactive</Text>
+                            <Text style={styles.summaryLabel}>{t("lab.catalog.inactive")}</Text>
                         </View>
                     </View>
                 </View>
 
                 <TouchableOpacity style={styles.addButton} onPress={startNew} activeOpacity={0.85}>
                     <Ionicons name="add-circle-outline" size={22} color="#FFFFFF" />
-                    <Text style={styles.addButtonText}>Add New Test</Text>
+                    <Text style={styles.addButtonText}>{t("lab.catalog.addNewTest")}</Text>
                 </TouchableOpacity>
 
                 <View style={styles.searchBox}>
                     <Ionicons name="search-outline" size={20} color="#64748B" />
                     <TextInput
-                        placeholder="Search by test name or category"
+                        placeholder={t("lab.catalog.searchPlaceholder")}
                         placeholderTextColor="#94A3B8"
                         value={search}
                         onChangeText={setSearch}
@@ -353,14 +373,16 @@ export default function Catalog() {
                 </View>
 
                 <View style={styles.sectionHeading}>
-                    <Text style={styles.sectionTitle}>Laboratory Tests</Text>
-                    <Text style={styles.sectionCount}>{filteredTests.length} tests</Text>
+                    <Text style={[styles.sectionTitle, rtlText]}>{t("lab.catalog.laboratoryTests")}</Text>
+                    <Text style={styles.sectionCount}>
+                        {filteredTests.length} {t("lab.catalog.tests")}
+                    </Text>
                 </View>
 
                 {loading ? (
                     <View style={styles.loadingBox}>
                         <ActivityIndicator size="large" color="#0D9488" />
-                        <Text style={styles.mutedText}>Loading tests...</Text>
+                        <Text style={styles.mutedText}>{t("lab.catalog.loading")}</Text>
                     </View>
                 ) : filteredTests.length === 0 ? (
                     <View style={styles.emptyCard}>
@@ -368,16 +390,18 @@ export default function Catalog() {
                             <Ionicons name="flask-outline" size={30} color="#0D9488" />
                         </View>
                         <Text style={styles.emptyTitle}>
-                            {tests.length === 0 ? "No tests added yet" : "No matching tests"}
+                            {tests.length === 0
+                                ? t("lab.catalog.noTests")
+                                : t("lab.catalog.noMatchingTests")}
                         </Text>
                         <Text style={styles.emptyText}>
                             {tests.length === 0
-                                ? "Add your first laboratory test to get started."
-                                : "Try another test name or category."}
+                                ? t("lab.catalog.addFirstTest")
+                                : t("lab.catalog.tryAnotherSearch")}
                         </Text>
                         {tests.length === 0 && (
                             <TouchableOpacity style={styles.sampleButton} onPress={seed}>
-                                <Text style={styles.sampleButtonText}>Load Sample Tests</Text>
+                                <Text style={styles.sampleButtonText}>{t("lab.catalog.loadSamples")}</Text>
                             </TouchableOpacity>
                         )}
                     </View>
@@ -391,8 +415,12 @@ export default function Catalog() {
                                         <Ionicons name="flask-outline" size={22} color="#0D9488" />
                                     </View>
                                     <View style={styles.testInfo}>
-                                        <Text style={styles.testName}>{test.name || "Unnamed test"}</Text>
-                                        <Text style={styles.testCategory}>{test.category || "General"}</Text>
+                                        <Text style={[styles.testName, rtlText]}>
+                                            {test.name || t("lab.catalog.unnamedTest")}
+                                        </Text>
+                                        <Text style={[styles.testCategory, rtlText]}>
+                                            {test.category || t("lab.catalog.general")}
+                                        </Text>
                                     </View>
                                     <View
                                         style={[
@@ -412,14 +440,14 @@ export default function Catalog() {
                                                 { color: isActive ? "#047857" : "#B45309" },
                                             ]}
                                         >
-                                            {isActive ? "Active" : "Inactive"}
+                                            {isActive ? t("lab.catalog.active") : t("lab.catalog.inactive")}
                                         </Text>
                                     </View>
                                 </View>
 
                                 <View style={styles.priceRow}>
                                     <View>
-                                        <Text style={styles.priceLabel}>Test price</Text>
+                                        <Text style={styles.priceLabel}>{t("lab.catalog.testPrice")}</Text>
                                         <Text style={styles.priceValue}>
                                             Rs {Number(test.price || 0).toLocaleString("en-PK")}
                                         </Text>
@@ -427,7 +455,7 @@ export default function Catalog() {
                                     <View style={styles.parameterCount}>
                                         <Ionicons name="list-outline" size={16} color="#64748B" />
                                         <Text style={styles.parameterCountText}>
-                                            {test.parameters?.length || 0} parameters
+                                            {test.parameters?.length || 0} {t("lab.catalog.parameters")}
                                         </Text>
                                     </View>
                                 </View>
@@ -439,7 +467,7 @@ export default function Catalog() {
                                         activeOpacity={0.8}
                                     >
                                         <Ionicons name="create-outline" size={18} color="#0D9488" />
-                                        <Text style={styles.editButtonText}>Edit</Text>
+                                        <Text style={styles.editButtonText}>{t("lab.catalog.edit")}</Text>
                                     </TouchableOpacity>
 
                                     <TouchableOpacity
@@ -458,7 +486,9 @@ export default function Catalog() {
                                                 { color: isActive ? "#B45309" : "#047857" },
                                             ]}
                                         >
-                                            {isActive ? "Deactivate" : "Activate"}
+                                            {isActive
+                                                ? t("lab.catalog.deactivate")
+                                                : t("lab.catalog.activate")}
                                         </Text>
                                     </TouchableOpacity>
 
@@ -468,7 +498,7 @@ export default function Catalog() {
                                         activeOpacity={0.8}
                                     >
                                         <Ionicons name="trash-outline" size={18} color="#DC2626" />
-                                        <Text style={styles.deleteButtonText}>Delete</Text>
+                                        <Text style={styles.deleteButtonText}>{t("lab.catalog.delete")}</Text>
                                     </TouchableOpacity>
                                 </View>
                             </View>
@@ -476,7 +506,7 @@ export default function Catalog() {
                     })
                 )}
 
-                <View style={{ height: 36 }} />
+                <View style={{ height: 120 }} />
             </ScrollView>
 
             <Modal
@@ -486,19 +516,13 @@ export default function Catalog() {
             >
                 <View style={styles.modalScreen}>
                     <View style={styles.modalHeader}>
-                        <TouchableOpacity
-                            style={styles.modalClose}
-                            onPress={() => !saving && setOpen(false)}
-                            disabled={saving}
-                        >
-                            <Ionicons name="close" size={23} color="#334155" />
-                        </TouchableOpacity>
+                        <BackButton />
                         <View style={{ flex: 1 }}>
-                            <Text style={styles.modalTitle}>
-                                {editId ? "Edit Test" : "Add New Test"}
+                            <Text style={[styles.modalTitle, rtlText]}>
+                                {editId ? t("lab.catalog.editTest") : t("lab.catalog.addTest")}
                             </Text>
-                            <Text style={styles.modalSubtitle}>
-                                Enter test details and result parameters
+                            <Text style={[styles.modalSubtitle, rtlText]}>
+                                {t("lab.catalog.modalSubtitle")}
                             </Text>
                         </View>
                     </View>
@@ -507,9 +531,9 @@ export default function Catalog() {
                         keyboardShouldPersistTaps="handled"
                         contentContainerStyle={styles.modalContent}
                     >
-                        <Text style={styles.inputLabel}>Test name *</Text>
+                        <Text style={[styles.inputLabel, rtlText]}>{t("lab.catalog.testName")} *</Text>
                         <TextInput
-                            placeholder="e.g. Complete Blood Count (CBC)"
+                            placeholder={t("lab.catalog.testNamePlaceholder")}
                             placeholderTextColor="#94A3B8"
                             value={name}
                             onChangeText={setName}
@@ -517,9 +541,9 @@ export default function Catalog() {
                             autoCapitalize="words"
                         />
 
-                        <Text style={styles.inputLabel}>Category</Text>
+                        <Text style={[styles.inputLabel, rtlText]}>{t("lab.catalog.category")}</Text>
                         <TextInput
-                            placeholder="e.g. Hematology"
+                            placeholder={t("lab.catalog.categoryPlaceholder")}
                             placeholderTextColor="#94A3B8"
                             value={category}
                             onChangeText={setCategory}
@@ -527,9 +551,9 @@ export default function Catalog() {
                             autoCapitalize="words"
                         />
 
-                        <Text style={styles.inputLabel}>Price (Rs) *</Text>
+                        <Text style={[styles.inputLabel, rtlText]}>{t("lab.catalog.price")} (Rs) *</Text>
                         <TextInput
-                            placeholder="Enter test price"
+                            placeholder={t("lab.catalog.pricePlaceholder")}
                             placeholderTextColor="#94A3B8"
                             value={price}
                             onChangeText={setPrice}
@@ -539,9 +563,11 @@ export default function Catalog() {
 
                         <View style={styles.parameterHeading}>
                             <View style={{ flex: 1 }}>
-                                <Text style={styles.parameterTitle}>Result Parameters *</Text>
-                                <Text style={styles.parameterHint}>
-                                    Add the fields that will appear in the test result.
+                                <Text style={[styles.parameterTitle, rtlText]}>
+                                    {t("lab.catalog.resultParameters")} *
+                                </Text>
+                                <Text style={[styles.parameterHint, rtlText]}>
+                                    {t("lab.catalog.parameterHint")}
                                 </Text>
                             </View>
                             <View style={styles.parameterNumber}>
@@ -549,15 +575,15 @@ export default function Catalog() {
                             </View>
                         </View>
 
-                        <Text style={styles.rangeHint}>
-                            Minimum and maximum ranges are optional for text-based results, such as color.
+                        <Text style={[styles.rangeHint, rtlText]}>
+                            {t("lab.catalog.rangeHint")}
                         </Text>
 
                         {params.map((parameter, index) => (
                             <View key={index} style={styles.parameterCard}>
                                 <View style={styles.parameterCardHeader}>
-                                    <Text style={styles.parameterCardTitle}>
-                                        Parameter {index + 1}
+                                    <Text style={[styles.parameterCardTitle, rtlText]}>
+                                        {t("lab.catalog.parameter")} {index + 1}
                                     </Text>
                                     <TouchableOpacity
                                         onPress={() =>
@@ -570,12 +596,14 @@ export default function Catalog() {
                                         style={styles.removeParameter}
                                     >
                                         <Ionicons name="trash-outline" size={17} color="#DC2626" />
-                                        <Text style={styles.removeParameterText}>Remove</Text>
+                                        <Text style={styles.removeParameterText}>
+                                            {t("lab.catalog.remove")}
+                                        </Text>
                                     </TouchableOpacity>
                                 </View>
 
                                 <TextInput
-                                    placeholder="Parameter name (e.g. Hemoglobin)"
+                                    placeholder={t("lab.catalog.parameterNamePlaceholder")}
                                     placeholderTextColor="#94A3B8"
                                     value={parameter.name}
                                     onChangeText={(value) => setParam(index, "name", value)}
@@ -584,7 +612,7 @@ export default function Catalog() {
 
                                 <View style={styles.rangeRow}>
                                     <View style={{ flex: 1.1 }}>
-                                        <Text style={styles.smallInputLabel}>Unit</Text>
+                                        <Text style={styles.smallInputLabel}>{t("lab.catalog.unit")}</Text>
                                         <TextInput
                                             placeholder="g/dL"
                                             placeholderTextColor="#94A3B8"
@@ -594,9 +622,9 @@ export default function Catalog() {
                                         />
                                     </View>
                                     <View style={{ flex: 1 }}>
-                                        <Text style={styles.smallInputLabel}>Minimum</Text>
+                                        <Text style={styles.smallInputLabel}>{t("lab.catalog.minimum")}</Text>
                                         <TextInput
-                                            placeholder="Optional"
+                                            placeholder={t("lab.catalog.optional")}
                                             placeholderTextColor="#94A3B8"
                                             value={parameter.low}
                                             onChangeText={(value) => setParam(index, "low", value)}
@@ -605,9 +633,9 @@ export default function Catalog() {
                                         />
                                     </View>
                                     <View style={{ flex: 1 }}>
-                                        <Text style={styles.smallInputLabel}>Maximum</Text>
+                                        <Text style={styles.smallInputLabel}>{t("lab.catalog.maximum")}</Text>
                                         <TextInput
-                                            placeholder="Optional"
+                                            placeholder={t("lab.catalog.optional")}
                                             placeholderTextColor="#94A3B8"
                                             value={parameter.high}
                                             onChangeText={(value) => setParam(index, "high", value)}
@@ -624,7 +652,7 @@ export default function Catalog() {
                                         style={[styles.reorderButton, index === 0 && styles.disabledButton]}
                                     >
                                         <Ionicons name="arrow-up" size={17} color="#475569" />
-                                        <Text style={styles.reorderText}>Move up</Text>
+                                        <Text style={styles.reorderText}>{t("lab.catalog.moveUp")}</Text>
                                     </TouchableOpacity>
                                     <TouchableOpacity
                                         onPress={() => moveParam(index, 1)}
@@ -635,7 +663,7 @@ export default function Catalog() {
                                         ]}
                                     >
                                         <Ionicons name="arrow-down" size={17} color="#475569" />
-                                        <Text style={styles.reorderText}>Move down</Text>
+                                        <Text style={styles.reorderText}>{t("lab.catalog.moveDown")}</Text>
                                     </TouchableOpacity>
                                 </View>
                             </View>
@@ -647,7 +675,7 @@ export default function Catalog() {
                             activeOpacity={0.8}
                         >
                             <Ionicons name="add-circle-outline" size={20} color="#0D9488" />
-                            <Text style={styles.addParameterText}>Add Parameter</Text>
+                            <Text style={styles.addParameterText}>{t("lab.catalog.addParameter")}</Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
@@ -662,7 +690,9 @@ export default function Catalog() {
                                 <>
                                     <Ionicons name="checkmark-circle-outline" size={21} color="#FFFFFF" />
                                     <Text style={styles.saveButtonText}>
-                                        {editId ? "Save Changes" : "Create Test"}
+                                        {editId
+                                            ? t("lab.catalog.saveChanges")
+                                            : t("lab.catalog.createTest")}
                                     </Text>
                                 </>
                             )}
@@ -673,13 +703,13 @@ export default function Catalog() {
                             style={styles.cancelButton}
                             disabled={saving}
                         >
-                            <Text style={styles.cancelButtonText}>Cancel</Text>
+                            <Text style={styles.cancelButtonText}>{t("lab.catalog.cancel")}</Text>
                         </TouchableOpacity>
                         <View style={{ height: 28 }} />
                     </ScrollView>
                 </View>
             </Modal>
-            <View style={{ height: 60 }}></View>
+            <View style={{ height: 60 }} />
         </View>
     );
 }
@@ -696,12 +726,9 @@ const styles = StyleSheet.create({
         borderBottomRightRadius: 28,
     },
     headerIcon: {
-        width: 48,
-        height: 48,
-        borderRadius: 15,
-        backgroundColor: "rgba(255,255,255,0.17)",
+        flexDirection: "row",
         alignItems: "center",
-        justifyContent: "center",
+        gap: 12,
         marginBottom: 13,
     },
     headerTitle: { color: "#FFFFFF", fontSize: 27, fontWeight: "800" },
@@ -838,16 +865,17 @@ const styles = StyleSheet.create({
     modalHeader: {
         flexDirection: "row",
         alignItems: "center",
-        backgroundColor: "#FFFFFF",
+        backgroundColor: "#0D9488",
         paddingHorizontal: 18,
         paddingTop: 48,
+        gap: 8,
         paddingBottom: 17,
         borderBottomWidth: 1,
         borderBottomColor: "#E2E8F0",
     },
     modalClose: { width: 42, height: 42, borderRadius: 13, backgroundColor: "#F1F5F9", alignItems: "center", justifyContent: "center", marginRight: 12 },
-    modalTitle: { color: "#0F172A", fontSize: 21, fontWeight: "800" },
-    modalSubtitle: { color: "#64748B", fontSize: 12, marginTop: 4 },
+    modalTitle: { color: "#fff", fontSize: 21, fontWeight: "800" },
+    modalSubtitle: { color: "#eceff3", fontSize: 12, marginTop: 4 },
     modalContent: { padding: 18, paddingBottom: 35 },
     inputLabel: { color: "#334155", fontSize: 13, fontWeight: "700", marginBottom: 7, marginTop: 7 },
     input: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 11, paddingHorizontal: 13, paddingVertical: 12, color: "#0F172A", fontSize: 14, marginBottom: 12 },

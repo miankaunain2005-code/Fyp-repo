@@ -1,5 +1,9 @@
+
 import { db } from "@/src/config/firebaseConfig";
+import { COLORS, RADIUS } from "@/src/constants/theme";
 import { useAuth } from "@/src/context/AuthContext";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
@@ -18,10 +22,16 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 const searchText = (r: any) => {
   let dates = r.date || "";
+
   if (r.createdAt?.seconds) {
     const d = new Date(r.createdAt.seconds * 1000);
-    dates += ` ${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()} ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
+    dates += ` ${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()} ${d.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    })}`;
   }
+
   return [r.patientName, r.patientId, r.doctorName, r.diagnosis, dates]
     .join(" ")
     .toLowerCase();
@@ -29,6 +39,18 @@ const searchText = (r: any) => {
 
 export default function PrescriptionHistory() {
   const { user, profile } = useAuth();
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const textDirection = {
+    writingDirection: isUrdu ? "rtl" as const : "ltr" as const,
+    textAlign: isUrdu ? "right" as const : "left" as const,
+  };
+
+  const valueDirection = {
+    writingDirection: isUrdu ? "rtl" as const : "ltr" as const,
+    textAlign: isUrdu ? "left" as const : "right" as const,
+  };
 
   const [byUser, setByUser] = useState<any[]>([]);
   const [byPatient, setByPatient] = useState<any[]>([]);
@@ -36,13 +58,17 @@ export default function PrescriptionHistory() {
   const [scope, setScope] = useState<"mine" | "others">("mine");
   const [search, setSearch] = useState("");
 
-  // Jo maine khud book/order kiya (apne ya kisi aur ke liye)
   useEffect(() => {
-    if (!user?.uid) return;
+    if (!user?.uid) {
+      setLoading(false);
+      return;
+    }
+
     const q = query(
       collection(db, "prescriptions"),
-      where("userId", "==", user.uid),
+      where("userId", "==", user.uid)
     );
+
     const unsub = onSnapshot(
       q,
       (s) => {
@@ -52,31 +78,39 @@ export default function PrescriptionHistory() {
       (e) => {
         console.log("[presc-byUser]", e.code);
         setLoading(false);
-      },
+      }
     );
+
     return () => unsub();
   }, [user?.uid]);
 
-  // Meri patientId ka record (purani walk-in history bhi)
   useEffect(() => {
-    if (!profile?.patientId) return;
+    if (!profile?.patientId) {
+      setByPatient([]);
+      return;
+    }
+
     const q = query(
       collection(db, "prescriptions"),
-      where("patientId", "==", profile.patientId),
+      where("patientId", "==", profile.patientId)
     );
+
     const unsub = onSnapshot(
       q,
       (s) => setByPatient(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      (e) => console.log("[presc-byPatient]", e.code),
+      (e) => console.log("[presc-byPatient]", e.code)
     );
+
     return () => unsub();
   }, [profile?.patientId]);
 
   const all = useMemo(() => {
     const m = new Map<string, any>();
+
     [...byUser, ...byPatient].forEach((r) => m.set(r.id, r));
+
     return Array.from(m.values()).sort(
-      (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0),
+      (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)
     );
   }, [byUser, byPatient]);
 
@@ -85,16 +119,26 @@ export default function PrescriptionHistory() {
   const others = all.filter((r) => !pid || r.patientId !== pid);
 
   const term = search.trim().toLowerCase().replace(/\//g, "-");
+
   const list = (scope === "mine" ? mine : others).filter(
-    (r) => !term || searchText(r).includes(term),
+    (r) => !term || searchText(r).includes(term)
   );
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      style={styles.container}
+      showsVerticalScrollIndicator={false}
+    >
       <View style={styles.header}>
         <Ionicons name="document-text" size={45} color="#fff" />
-        <Text style={styles.title}>Prescription History</Text>
-        <Text style={styles.subtitle}>Apni ya kisi aur ki prescriptions</Text>
+
+        <Text style={styles.title}>
+          {t("prescriptionHistory.title")}
+        </Text>
+
+        <Text style={[styles.subtitle, textDirection]}>
+          {t("prescriptionHistory.subtitle")}
+        </Text>
       </View>
 
       {/* TOGGLE */}
@@ -104,19 +148,26 @@ export default function PrescriptionHistory() {
           onPress={() => setScope("mine")}
         >
           <Text
-            style={[styles.tabText, scope === "mine" && styles.tabTextActive]}
+            style={[
+              styles.tabText,
+              scope === "mine" && styles.tabTextActive,
+            ]}
           >
-            Myself ({mine.length})
+            {t("prescriptionHistory.myself")} ({mine.length})
           </Text>
         </TouchableOpacity>
+
         <TouchableOpacity
           style={[styles.tab, scope === "others" && styles.tabActive]}
           onPress={() => setScope("others")}
         >
           <Text
-            style={[styles.tabText, scope === "others" && styles.tabTextActive]}
+            style={[
+              styles.tabText,
+              scope === "others" && styles.tabTextActive,
+            ]}
           >
-            Someone Else ({others.length})
+            {t("prescriptionHistory.someoneElse")} ({others.length})
           </Text>
         </TouchableOpacity>
       </View>
@@ -124,13 +175,15 @@ export default function PrescriptionHistory() {
       {/* SEARCH */}
       <View style={styles.searchBox}>
         <Ionicons name="search" size={20} color="#64748B" />
+
         <TextInput
           value={search}
           onChangeText={setSearch}
-          placeholder="Name, Patient ID, Doctor ya Date (06-10-2026)"
+          placeholder={t("prescriptionHistory.searchPlaceholder")}
           placeholderTextColor="#94A3B8"
-          style={styles.searchInput}
+          style={[styles.searchInput, textDirection]}
         />
+
         {search.length > 0 && (
           <TouchableOpacity onPress={() => setSearch("")}>
             <Ionicons name="close-circle" size={20} color="#94A3B8" />
@@ -147,30 +200,56 @@ export default function PrescriptionHistory() {
       ) : list.length === 0 ? (
         <View style={styles.emptyCard}>
           <Ionicons name="document-outline" size={60} color="#94A3B8" />
-          <Text style={styles.emptyTitle}>
-            {term ? "Koi match nahi mila" : "No Prescription Found"}
+
+          <Text style={[styles.emptyTitle, textDirection]}>
+            {term
+              ? t("prescriptionHistory.noMatch")
+              : t("prescriptionHistory.notFound")}
           </Text>
         </View>
       ) : (
         list.map((item) => (
           <View key={item.id} style={styles.card}>
-            <Text style={styles.patientName}>👤 {item.patientName}</Text>
+            <Text style={[styles.patientName, textDirection]}>
+              👤 {item.patientName}
+            </Text>
+
             <View style={styles.row}>
-              <Text style={styles.label}>Patient ID</Text>
-              <Text style={styles.value}>{item.patientId}</Text>
+              <Text style={[styles.label, textDirection]}>
+                {t("prescriptionHistory.patientId")}
+              </Text>
+              <Text style={[styles.value, valueDirection]}>
+                {item.patientId}
+              </Text>
             </View>
+
             <View style={styles.row}>
-              <Text style={styles.label}>Doctor</Text>
-              <Text style={styles.value}>{item.doctorName}</Text>
+              <Text style={[styles.label, textDirection]}>
+                {t("prescriptionHistory.doctor")}
+              </Text>
+              <Text style={[styles.value, valueDirection]}>
+                {item.doctorName}
+              </Text>
             </View>
+
             <View style={styles.row}>
-              <Text style={styles.label}>Date</Text>
-              <Text style={styles.value}>{item.date}</Text>
+              <Text style={[styles.label, textDirection]}>
+                {t("prescriptionHistory.date")}
+              </Text>
+              <Text style={[styles.value, valueDirection]}>
+                {item.date}
+              </Text>
             </View>
+
             <View style={styles.row}>
-              <Text style={styles.label}>Time</Text>
-              <Text style={styles.value}>{item.time}</Text>
+              <Text style={[styles.label, textDirection]}>
+                {t("prescriptionHistory.time")}
+              </Text>
+              <Text style={[styles.value, valueDirection]}>
+                {item.time}
+              </Text>
             </View>
+
             <TouchableOpacity
               style={styles.button}
               onPress={() =>
@@ -181,7 +260,9 @@ export default function PrescriptionHistory() {
               }
             >
               <Ionicons name="eye" size={20} color="#fff" />
-              <Text style={styles.buttonText}>View Prescription</Text>
+              <Text style={styles.buttonText}>
+                {t("prescriptionHistory.viewPrescription")}
+              </Text>
             </TouchableOpacity>
           </View>
         ))
@@ -193,7 +274,7 @@ export default function PrescriptionHistory() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F4F7FC" },
+  container: { flex: 1, backgroundColor: COLORS.background },
   header: {
     backgroundColor: "#0D9488",
     paddingTop: 55,
@@ -202,8 +283,17 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 25,
     borderBottomRightRadius: 25,
   },
-  title: { color: "#fff", fontSize: 26, fontWeight: "800", marginTop: 10 },
-  subtitle: { color: "#E5E7EB", fontSize: 14, marginTop: 5 },
+  title: {
+    color: "#fff",
+    fontSize: 26,
+    fontWeight: "800",
+    marginTop: 10,
+  },
+  subtitle: {
+    color: "#E5E7EB",
+    fontSize: 14,
+    marginTop: 5,
+  },
   toggle: {
     flexDirection: "row",
     backgroundColor: "#E2E8F0",
@@ -212,26 +302,40 @@ const styles = StyleSheet.create({
     marginHorizontal: 15,
     marginTop: 16,
   },
-  tab: { flex: 1, paddingVertical: 10, borderRadius: 11, alignItems: "center" },
+  tab: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 11,
+    alignItems: "center",
+  },
   tabActive: { backgroundColor: "#0D9488" },
   tabText: { color: "#64748B", fontWeight: "700", fontSize: 13 },
   tabTextActive: { color: "#fff" },
   searchBox: {
     marginHorizontal: 15,
     marginTop: 12,
-    backgroundColor: "#fff",
-    borderRadius: 14,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     height: 50,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 14,
     elevation: 2,
   },
-  searchInput: { flex: 1, marginLeft: 10, fontSize: 14, color: "#111827" },
+  searchInput: {
+    flex: 1,
+    marginLeft: 10,
+    fontSize: 14,
+    color: "#111827",
+  },
   emptyCard: {
     margin: 20,
-    backgroundColor: "#fff",
-    borderRadius: 20,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 35,
     alignItems: "center",
     elevation: 4,
@@ -243,10 +347,12 @@ const styles = StyleSheet.create({
     color: "#111827",
   },
   card: {
-    backgroundColor: "#fff",
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     marginHorizontal: 15,
     marginTop: 14,
-    borderRadius: 18,
     padding: 18,
     elevation: 4,
   },
@@ -281,5 +387,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
   },
-  buttonText: { color: "#fff", fontSize: 16, fontWeight: "700", marginLeft: 8 },
+  buttonText: {
+    color: "#fff",
+    fontSize: 16,
+    fontWeight: "700",
+    marginLeft: 8,
+  },
 });

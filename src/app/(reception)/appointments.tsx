@@ -1,9 +1,19 @@
+
+import AppointmentPayBox from "@/src/components/AppointmentPayBox";
+import BackButton from "@/src/components/BackButton";
 import SlipPopup from "@/src/components/SlipPopup";
 import { db } from "@/src/config/firebaseConfig";
 import { useAuth } from "@/src/context/AuthContext";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
-import { collection, getDocs, onSnapshot, query, where } from "firebase/firestore";
+import {
+  collection,
+  getDocs,
+  onSnapshot,
+  query,
+  where,
+} from "firebase/firestore";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -19,12 +29,20 @@ export default function ReceptionAppointments() {
   const [loading, setLoading] = useState(true);
   const [appointments, setAppointments] = useState<any[]>([]);
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<any>(null)
-  const [visible, setVisible] = useState(false)
+  const [selected, setSelected] = useState<any>(null);
+  const [visible, setVisible] = useState(false);
   const [filter, setFilter] = useState<"all" | "pending" | "completed">("all");
+
   const { user, role } = useAuth();
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const textDirection = isUrdu ? "rtl" : "ltr";
+  const textAlign = isUrdu ? "right" : "left";
+
   useEffect(() => {
     if (!user?.uid || role !== "reception") return;
+
     const q = query(collection(db, "appointments"));
 
     const unsub = onSnapshot(
@@ -37,6 +55,7 @@ export default function ReceptionAppointments() {
             const bTime = b.createdAt?.seconds || 0;
             return bTime - aTime;
           });
+
         setAppointments(data);
         setLoading(false);
       },
@@ -67,60 +86,97 @@ export default function ReceptionAppointments() {
         a.token?.toLowerCase().includes(term),
     );
   }, [search, filter, appointments]);
+
   const openSlip = async (item: any) => {
     let activationCode: string | null = null;
+
     try {
       const snap = await getDocs(
-        query(collection(db, "patientCodes"), where("patientId", "==", item.patientId)),
+        query(
+          collection(db, "patientCodes"),
+          where("patientId", "==", item.patientId),
+        ),
       );
-      if (!snap.empty) activationCode = snap.docs[0].data().code || null;
+
+      if (!snap.empty) {
+        activationCode = snap.docs[0].data().code || null;
+      }
     } catch (e) {
       console.log("[slip-code]", e);
     }
+
     setSelected({ ...item, activationCode });
     setVisible(true);
   };
+
+  const getStatusLabel = (status: string) => {
+    switch (status) {
+      case "Completed":
+        return t("reception.appointments.completed");
+      case "Pending":
+        return t("reception.appointments.pending");
+      default:
+        return status;
+    }
+  };
+
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      style={styles.container}
+      showsVerticalScrollIndicator={false}
+    >
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color="#fff" />
-        </TouchableOpacity>
+        <BackButton />
         <View style={{ marginLeft: 15 }}>
-          <Text style={styles.headerTitle}>All Appointments</Text>
-          <Text style={styles.headerSub}>{filteredList.length} results</Text>
+          <Text style={styles.headerTitle}>
+            {t("reception.appointments.title")}
+          </Text>
+          <Text style={styles.headerSub}>
+            {filteredList.length} {t("reception.appointments.results")}
+          </Text>
         </View>
       </View>
 
       <View style={styles.searchBox}>
         <Ionicons name="search" size={20} color="#64748B" />
         <TextInput
-          placeholder="Search Name / Patient ID / Phone / Token"
+          placeholder={t("reception.appointments.search")}
           placeholderTextColor="#94A3B8"
           value={search}
           onChangeText={setSearch}
-          style={styles.input}
+          style={[
+            styles.input,
+            { writingDirection: textDirection, textAlign },
+          ]}
         />
       </View>
 
       <View style={styles.chipsRow}>
-        {(["all", "pending", "completed"] as const).map((key) => (
-          <TouchableOpacity
-            key={key}
-            style={[styles.chip, filter === key && styles.chipActive]}
-            onPress={() => setFilter(key)}
-          >
-            <Text
-              style={[styles.chipText, filter === key && styles.chipTextActive]}
+        {(["all", "pending", "completed"] as const).map((key) => {
+          const label =
+            key === "all"
+              ? t("reception.appointments.all")
+              : key === "pending"
+                ? t("reception.appointments.pending")
+                : t("reception.appointments.completed");
+
+          return (
+            <TouchableOpacity
+              key={key}
+              style={[styles.chip, filter === key && styles.chipActive]}
+              onPress={() => setFilter(key)}
             >
-              {key === "all"
-                ? "All"
-                : key === "pending"
-                  ? "Pending"
-                  : "Completed"}
-            </Text>
-          </TouchableOpacity>
-        ))}
+              <Text
+                style={[
+                  styles.chipText,
+                  filter === key && styles.chipTextActive,
+                ]}
+              >
+                {label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
       {loading ? (
@@ -132,53 +188,103 @@ export default function ReceptionAppointments() {
       ) : filteredList.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Ionicons name="calendar-outline" size={70} color="#CBD5E1" />
-          <Text style={styles.emptyTitle}>No Appointments Found</Text>
+          <Text
+            style={[
+              styles.emptyTitle,
+              { writingDirection: textDirection, textAlign },
+            ]}
+          >
+            {t("reception.appointments.empty")}
+          </Text>
         </View>
       ) : (
         filteredList.map((item: any) => (
-          <TouchableOpacity key={item.id} style={styles.card} onPress={() => openSlip(item)}>
-
-            <View style={styles.card}>
-              <View style={styles.cardTop}>
-                <View style={styles.tokenBadge}>
-                  <Text style={styles.tokenText}>{item.token}</Text>
-                </View>
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={styles.patientName}>{item.name}</Text>
-                  <Text style={styles.info}>ID: {item.patientId}</Text>
-                </View>
-                <View
-                  style={[
-                    styles.statusBadge,
-                    {
-                      backgroundColor:
-                        item.status === "Completed" ? "#DCFCE7" : "#FEF3C7",
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color: item.status === "Completed" ? "#16A34A" : "#D97706",
-                      fontWeight: "700",
-                      fontSize: 11,
-                    }}
-                  >
-                    {item.status}
-                  </Text>
-                </View>
+          <TouchableOpacity
+            key={item.id}
+            style={styles.card}
+            onPress={() => openSlip(item)}
+          >
+            <View style={styles.cardTop}>
+              <View style={styles.tokenBadge}>
+                <Text style={styles.tokenText}>{item.token}</Text>
               </View>
 
-              <Text style={styles.info}>👨‍⚕️ Dr. {item.doctorName}</Text>
-              <Text style={styles.info}>📞 {item.phone}</Text>
-              <Text style={styles.dateText}>
-                {item.date} • {item.time}
-              </Text>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text
+                  style={[
+                    styles.patientName,
+                    { writingDirection: textDirection, textAlign },
+                  ]}
+                >
+                  {item.name}
+                </Text>
+
+                <Text
+                  style={[
+                    styles.info,
+                    { writingDirection: textDirection, textAlign },
+                  ]}
+                >
+                  {t("reception.booking.patientId")}: {item.patientId}
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.statusBadge,
+                  {
+                    backgroundColor:
+                      item.status === "Completed" ? "#DCFCE7" : "#FEF3C7",
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    color:
+                      item.status === "Completed" ? "#16A34A" : "#D97706",
+                    fontWeight: "700",
+                    fontSize: 11,
+                  }}
+                >
+                  {getStatusLabel(item.status)}
+                </Text>
+              </View>
             </View>
+
+            <Text
+              style={[
+                styles.info,
+                { writingDirection: textDirection, textAlign },
+              ]}
+            >
+              👨‍⚕️ Dr. {item.doctorName}
+            </Text>
+
+            <Text
+              style={[
+                styles.info,
+                { writingDirection: textDirection, textAlign },
+              ]}
+            >
+              📞 {item.phone}
+            </Text>
+
+            <Text style={styles.dateText}>
+              {item.date} • {item.time}
+            </Text>
+
+            <AppointmentPayBox a={item} viewer="reception" />
           </TouchableOpacity>
         ))
       )}
-      <SlipPopup visible={visible} data={selected} onClose={() => setVisible(false)} />
-      <View style={{ height: 60 }} />
+
+      <SlipPopup
+        visible={visible}
+        data={selected}
+        onClose={() => setVisible(false)}
+      />
+
+      <View style={{ height: 120 }} />
     </ScrollView>
   );
 }
@@ -194,14 +300,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderBottomLeftRadius: 25,
     borderBottomRightRadius: 25,
-  },
-  backBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: "#ffffff30",
-    justifyContent: "center",
-    alignItems: "center",
   },
   headerTitle: { color: "#fff", fontSize: 20, fontWeight: "700" },
   headerSub: { color: "#CCFBF1", marginTop: 4 },

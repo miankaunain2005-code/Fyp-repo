@@ -1,6 +1,14 @@
+
+import PaymentSheet, { PayInput } from "@/src/components/PaymentSheet";
 import { db } from "@/src/config/firebaseConfig";
+import { COLORS, RADIUS } from "@/src/constants/theme";
 import { useAuth } from "@/src/context/AuthContext";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { getUserById } from "@/src/utils/firestoreService";
+import { notify } from "@/src/utils/notificationService";
+import { submitPaymentForOrder } from "@/src/utils/orderPayment";
+import { getPharmacyInfo } from "@/src/utils/pharmacyInfo";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import {
@@ -28,15 +36,24 @@ import {
 
 export default function CheckoutScreen() {
   const { user } = useAuth();
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const textDirection = isUrdu
+    ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+    : {};
 
   const [cart, setCart] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
   const busy = useRef(false);
-  // Delivery information
+
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+
+  const [payMethod, setPayMethod] = useState<"cod" | "online">("cod");
+  const [showPaymentSheet, setShowPaymentSheet] = useState(false);
 
   useEffect(() => {
     loadCart();
@@ -45,7 +62,6 @@ export default function CheckoutScreen() {
   const loadCart = async () => {
     try {
       const q = query(collection(db, "cart"), where("userId", "==", user?.uid));
-
       const snap = await getDocs(q);
 
       setCart(
@@ -66,26 +82,25 @@ export default function CheckoutScreen() {
     0,
   );
 
-  // Open delivery information popup
   const openDeliveryForm = () => {
     if (cart.length === 0) {
-      Alert.alert("Empty Cart", "Add medicines before placing an order.");
+      Alert.alert(t("checkout.emptyCart"), t("checkout.addMedicines"));
       return;
     }
 
     setShowDeliveryModal(true);
   };
 
-  // Final order creation
-  const placeOrder = async () => {
+  const placeOrder = async (payment?: PayInput) => {
     if (busy.current) return;
 
     if (!phone.trim()) {
-      Alert.alert("Phone Number Required", "Please enter your phone number.");
+      Alert.alert(t("checkout.phoneRequired"), t("checkout.enterPhone"));
       return;
     }
+
     if (!address.trim()) {
-      Alert.alert("Address Required", "Please enter your delivery address.");
+      Alert.alert(t("checkout.addressRequired"), t("checkout.enterAddress"));
       return;
     }
 
@@ -94,6 +109,9 @@ export default function CheckoutScreen() {
 
     try {
       const userData: any = await getUserById(user?.uid || "");
+      const pharmacy = await getPharmacyInfo();
+
+      console.log("STEP 1: Before order creation");
 
       const orderRef = await addDoc(collection(db, "orders"), {
         source: "online",
@@ -102,8 +120,8 @@ export default function CheckoutScreen() {
         patientName: userData?.name || user?.displayName || "",
         patientPhone: phone.trim(),
         deliveryAddress: address.trim(),
-        pharmacyName: "MediCare AI Pharmacy",
-        pharmacyPhone: "03001234567",
+        pharmacyName: pharmacy.name,
+        pharmacyPhone: pharmacy.phone,
         items: cart.map((item) => ({
           name: item.name,
           salt: item.salt || "",
@@ -111,26 +129,109 @@ export default function CheckoutScreen() {
           requestedPrice: Number(item.price),
           qty: Number(item.quantity) || 1,
           medicineId: item.medicineId || "",
+          prescriptionId: item.prescriptionId || "",
         })),
+
+        prescriptionIds: Array.from(
+          new Set(cart.map((i: any) => i.prescriptionId).filter(Boolean)),
+        ),
+
         requestedTotal: total,
+        paymentMethod: payMethod,
+        paymentStatus:
+          payMethod === "cod"
+            ? "Unpaid"
+            : "Pending Verification",
+        paymentGateway:
+          payMethod === "online"
+            ? payment?.gateway || ""
+            : "",
+        paymentTxnId:
+          payMethod === "online"
+            ? payment?.tid || ""
+            : "",
+        paymentSender:
+          payMethod === "online"
+            ? payment?.sender || ""
+            : "",
+        paymentSubmittedAt:
+          payMethod === "online"
+            ? serverTimestamp()
+            : null,
         status: "Placed",
-        createdAt: serverTimestamp(),
       });
 
-      for (const item of cart) {
-        await deleteDoc(doc(db, "cart", item.id));
+      console.log("STEP 2: Order created", orderRef.id);
+      console.log("STEP 3: before Notification completed");
+
+      try {
+        await notify(
+          {
+            patientName: userData?.name || "",
+            patientId: userData?.patientId || "",
+            phone: phone.trim(),
+            toRole: "pharmacy",
+            title: t("checkout.notificationTitle"),
+            body: `${userData?.name || "Patient"} • ${cart.length} ${t("checkout.items")} • Rs ${total.toFixed(0)} • ${payMethod === "cod" ? "COD" : "Online"}`,
+            refType: "order",
+            refId: orderRef.id,
+          },
+          user?.uid || "",
+        );
+
+        console.log("STEP 4: Notification function completed");
+      } catch (error: any) {
+        console.log("NOTIFICATION ERROR:", error?.code, error?.message);
       }
+
+      console.log("STEP 5: Before cart deletion");
+
+      if (payMethod === "online" && payment) {
+        console.log("STEP 5A: Before submitPaymentForOrder");
+
+        await submitPaymentForOrder(
+          {
+            id: orderRef.id,
+            userId: user?.uid || "",
+            patientName: userData?.name || "",
+            patientId: userData?.patientId || "",
+            patientPhone: phone.trim(),
+            requestedTotal: total,
+          },
+          {
+            tid: payment.tid,
+            sender: payment.sender,
+            method: payment.gateway,
+          },
+          user?.uid || "",
+        );
+
+        console.log("STEP 5B: Payment submitted successfully");
+      }
+
+      for (const item of cart) {
+        console.log("DELETING CART:", item.id);
+
+        await deleteDoc(doc(db, "cart", item.id));
+
+        console.log("STEP 5: before Cart deleted", item.id);
+      }
+
+      console.log("STEP 6: Cart cleared");
 
       setCart([]);
       setShowDeliveryModal(false);
 
       Alert.alert(
-        "Order Placed ✅",
-        "Your order has been placed successfully. Pharmacy will process your order.",
+        t("checkout.orderPlaced"),
+        t("checkout.orderSuccess"),
         [
-          { text: "OK", onPress: () => router.replace("/(main)") },
           {
-            text: "View Order",
+            text: t("checkout.myOrders"),
+            onPress: () => router.replace("/(main)/my-orders"),
+          },
+          {
+            text: t("checkout.viewOrder"),
             onPress: () =>
               router.replace({
                 pathname: "/(main)/order-success",
@@ -141,12 +242,17 @@ export default function CheckoutScreen() {
       );
     } catch (error: any) {
       console.log("ORDER ERROR:", error?.code, error?.message);
-      Alert.alert("Error", error?.message || "Failed to place order.");
+
+      Alert.alert(
+        t("checkout.error"),
+        error?.message || t("checkout.orderFailed"),
+      );
     } finally {
       busy.current = false;
       setPlacing(false);
     }
   };
+
   if (loading) {
     return (
       <View style={styles.center}>
@@ -157,18 +263,29 @@ export default function CheckoutScreen() {
 
   return (
     <>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-        <Text style={styles.title}>Checkout</Text>
+      <ScrollView
+        style={styles.container}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={[styles.title, textDirection]}>
+          {t("checkout.title")}
+        </Text>
 
         {cart.length === 0 ? (
-          <Text style={styles.emptyText}>Your cart is empty.</Text>
+          <Text style={[styles.emptyText, textDirection]}>
+            {t("checkout.cartEmpty")}
+          </Text>
         ) : (
           cart.map((item) => (
             <View key={item.id} style={styles.card}>
               <View>
-                <Text style={styles.name}>{item.name}</Text>
+                <Text style={[styles.name, textDirection]}>
+                  {item.name}
+                </Text>
 
-                <Text style={styles.salt}>{item.salt}</Text>
+                <Text style={[styles.salt, textDirection]}>
+                  {item.salt}
+                </Text>
               </View>
 
               <Text style={styles.price}>
@@ -179,9 +296,13 @@ export default function CheckoutScreen() {
         )}
 
         <View style={styles.totalBox}>
-          <Text style={styles.totalLabel}>Total</Text>
+          <Text style={[styles.totalLabel, textDirection]}>
+            {t("checkout.total")}
+          </Text>
 
-          <Text style={styles.totalValue}>Rs {total.toFixed(0)}</Text>
+          <Text style={styles.totalValue}>
+            Rs {total.toFixed(0)}
+          </Text>
         </View>
 
         <TouchableOpacity
@@ -191,7 +312,9 @@ export default function CheckoutScreen() {
         >
           <Ionicons name="checkmark-circle" size={22} color="#fff" />
 
-          <Text style={styles.placeBtnText}>Place Order</Text>
+          <Text style={[styles.placeBtnText, isUrdu && { writingDirection: "rtl" }]}>
+            {t("checkout.placeOrder")}
+          </Text>
         </TouchableOpacity>
 
         <View style={{ height: 60 }} />
@@ -206,109 +329,214 @@ export default function CheckoutScreen() {
         onRequestClose={() => setShowDeliveryModal(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContainer}>
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>Delivery Information</Text>
+          <View style={[styles.modalContainer, { maxHeight: "92%" }]}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.modalHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.modalTitle, textDirection]}>
+                    {t("checkout.deliveryInformation")}
+                  </Text>
 
-                <Text style={styles.modalSubtitle}>
-                  Enter your contact and delivery details
+                  <Text style={[styles.modalSubtitle, textDirection]}>
+                    {t("checkout.deliverySubtitle")}
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  onPress={() => setShowDeliveryModal(false)}
+                >
+                  <Ionicons name="close" size={26} color="#64748B" />
+                </TouchableOpacity>
+              </View>
+
+              {/* PHONE */}
+
+              <Text style={[styles.inputLabel, textDirection]}>
+                {t("checkout.phoneNumber")}
+              </Text>
+
+              <View style={styles.inputWrapper}>
+                <Ionicons name="call-outline" size={20} color="#64748B" />
+
+                <TextInput
+                  style={styles.input}
+                  placeholder="03XXXXXXXXX"
+                  placeholderTextColor="#94A3B8"
+                  keyboardType="phone-pad"
+                  value={phone}
+                  onChangeText={setPhone}
+                  maxLength={15}
+                />
+              </View>
+
+              {/* ADDRESS */}
+
+              <Text style={[styles.inputLabel, textDirection]}>
+                {t("checkout.deliveryAddress")}
+              </Text>
+
+              <View style={[styles.inputWrapper, styles.addressWrapper]}>
+                <Ionicons name="location-outline" size={20} color="#64748B" />
+
+                <TextInput
+                  style={[styles.input, styles.addressInput, textDirection]}
+                  placeholder={t("checkout.addressPlaceholder")}
+                  placeholderTextColor="#94A3B8"
+                  multiline
+                  value={address}
+                  onChangeText={setAddress}
+                />
+              </View>
+
+              {/* PAYMENT METHOD */}
+
+              <Text style={[styles.inputLabel, textDirection]}>
+                {t("checkout.paymentMethod")}
+              </Text>
+
+              <TouchableOpacity
+                style={[ps.opt, payMethod === "cod" && ps.optOn]}
+                onPress={() => setPayMethod("cod")}
+              >
+                <Ionicons
+                  name={payMethod === "cod" ? "radio-button-on" : "radio-button-off"}
+                  size={22}
+                  color="#0D9488"
+                />
+
+                <View style={{ marginLeft: 10, flex: 1 }}>
+                  <Text style={[ps.optTitle, textDirection]}>
+                    💵 {t("checkout.cashOnDelivery")}
+                  </Text>
+
+                  <Text style={[ps.optSub, textDirection]}>
+                    {t("checkout.cashDescription")}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[ps.opt, payMethod === "online" && ps.optOn]}
+                onPress={() => setPayMethod("online")}
+              >
+                <Ionicons
+                  name={payMethod === "online" ? "radio-button-on" : "radio-button-off"}
+                  size={22}
+                  color="#0D9488"
+                />
+
+                <View style={{ marginLeft: 10, flex: 1 }}>
+                  <Text style={[ps.optTitle, textDirection]}>
+                    📲 {t("checkout.onlinePayment")}
+                  </Text>
+
+                  <Text style={[ps.optSub, textDirection]}>
+                    {t("checkout.onlineDescription")}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              <View style={styles.infoBox}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={20}
+                  color="#2563EB"
+                />
+
+                <Text style={[styles.infoText, textDirection]}>
+                  {t("checkout.deliveryInfoNote")}
                 </Text>
               </View>
 
-              <TouchableOpacity onPress={() => setShowDeliveryModal(false)}>
-                <Ionicons name="close" size={26} color="#64748B" />
+              {/* CONFIRM */}
+
+              <TouchableOpacity
+                style={styles.confirmBtn}
+                onPress={() => {
+                  if (payMethod === "online") {
+                    setShowPaymentSheet(true);
+                    return;
+                  }
+
+                  placeOrder();
+                }}
+                disabled={placing}
+              >
+                {placing ? (
+                  <ActivityIndicator color="#0D9488" />
+                ) : (
+                  <>
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={22}
+                      color="#fff"
+                    />
+
+                    <Text style={[styles.confirmBtnText, isUrdu && { writingDirection: "rtl" }]}>
+                      {t("checkout.confirmOrder")}
+                    </Text>
+                  </>
+                )}
               </TouchableOpacity>
-            </View>
 
-            {/* PHONE */}
+              {/* CANCEL */}
 
-            <Text style={styles.inputLabel}>Phone Number</Text>
-
-            <View style={styles.inputWrapper}>
-              <Ionicons name="call-outline" size={20} color="#64748B" />
-
-              <TextInput
-                style={styles.input}
-                placeholder="03XXXXXXXXX"
-                placeholderTextColor="#94A3B8"
-                keyboardType="phone-pad"
-                value={phone}
-                onChangeText={setPhone}
-                maxLength={15}
-              />
-            </View>
-
-            {/* ADDRESS */}
-
-            <Text style={styles.inputLabel}>Delivery Address</Text>
-
-            <View style={[styles.inputWrapper, styles.addressWrapper]}>
-              <Ionicons name="location-outline" size={20} color="#64748B" />
-
-              <TextInput
-                style={[styles.input, styles.addressInput]}
-                placeholder="Enter your complete delivery address"
-                placeholderTextColor="#94A3B8"
-                multiline
-                value={address}
-                onChangeText={setAddress}
-              />
-            </View>
-
-            <View style={styles.infoBox}>
-              <Ionicons
-                name="information-circle-outline"
-                size={20}
-                color="#2563EB"
-              />
-
-              <Text style={styles.infoText}>
-                This information will be shared with the hospital pharmacy for
-                order delivery.
-              </Text>
-            </View>
-
-            {/* CONFIRM */}
-
-            <TouchableOpacity
-              style={styles.confirmBtn}
-              onPress={placeOrder}
-              disabled={placing}
-            >
-              {placing ? (
-                <ActivityIndicator color="#0D9488" />
-              ) : (
-                <>
-                  <Ionicons name="checkmark-circle" size={22} color="#fff" />
-
-                  <Text style={styles.confirmBtnText}>
-                    Confirm & Place Order
-                  </Text>
-                </>
-              )}
-            </TouchableOpacity>
-
-            {/* CANCEL */}
-
-            <TouchableOpacity
-              style={styles.cancelBtn}
-              onPress={() => setShowDeliveryModal(false)}
-              disabled={placing}
-            >
-              <Text style={styles.cancelBtnText}>Cancel</Text>
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setShowDeliveryModal(false)}
+                disabled={placing}
+              >
+                <Text style={[styles.cancelBtnText, textDirection]}>
+                  {t("checkout.cancel")}
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
           </View>
         </View>
+
+
+        <PaymentSheet
+          visible={showPaymentSheet}
+          onClose={() => setShowPaymentSheet(false)}
+          amount={total}
+          title={t("checkout.onlinePaymentTitle")}
+          allowCash={false}
+          onConfirm={async (payment: PayInput) => {
+            setShowPaymentSheet(false);
+
+            await placeOrder(payment);
+
+            return true;
+          }}
+        />
       </Modal>
     </>
   );
 }
 
+const ps = StyleSheet.create({
+  opt: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1.5,
+    borderColor: "#E2E8F0",
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 10,
+    backgroundColor: "#fff",
+  },
+  optOn: { borderColor: "#0D9488", backgroundColor: "#F0FDFA" },
+  optTitle: { fontWeight: "800", color: "#0F172A", fontSize: 14 },
+  optSub: { color: "#64748B", fontSize: 12, marginTop: 2 },
+});
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#EEF5FF",
+    backgroundColor: COLORS.background,
     padding: 20,
   },
 
@@ -333,8 +561,10 @@ const styles = StyleSheet.create({
   },
 
   card: {
-    backgroundColor: "#fff",
-    borderRadius: 15,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.lg,
     padding: 15,
     marginBottom: 10,
     flexDirection: "row",
@@ -359,9 +589,11 @@ const styles = StyleSheet.create({
   },
 
   totalBox: {
-    backgroundColor: "#fff",
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.lg,
     padding: 18,
-    borderRadius: 15,
     flexDirection: "row",
     justifyContent: "space-between",
     marginTop: 15,
@@ -380,7 +612,7 @@ const styles = StyleSheet.create({
   },
 
   placeBtn: {
-    backgroundColor: "#16A34A",
+    backgroundColor: COLORS.primary,
     marginTop: 20,
     height: 55,
     borderRadius: 15,
@@ -395,8 +627,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     marginLeft: 8,
   },
-
-  // MODAL
 
   modalOverlay: {
     flex: 1,

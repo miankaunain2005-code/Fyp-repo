@@ -1,4 +1,8 @@
+
+import BackButton from "@/src/components/BackButton";
 import { db } from "@/src/config/firebaseConfig";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { collection, getDocs } from "firebase/firestore";
@@ -14,6 +18,13 @@ import {
 } from "react-native";
 
 export default function PharmacyBillHistory() {
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const rtlText = isUrdu
+    ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+    : {};
+
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [bills, setBills] = useState<any[]>([]);
@@ -21,25 +32,26 @@ export default function PharmacyBillHistory() {
   useEffect(() => {
     load();
   }, []);
+
   const load = async () => {
     try {
-      const snap = await getDocs(collection(db, "bills")); // source filter hataya
+      const snap = await getDocs(collection(db, "bills"));
+
       const data = snap.docs
         .map((doc) => ({ id: doc.id, ...doc.data() }))
         .sort(
           (a: any, b: any) =>
             (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0),
         );
+
       setBills(data);
     } catch (error) {
       console.log(error);
     }
+
     setLoading(false);
   };
 
-  // Search khali ho to sab bills dikha do (pharmacy ke liye recent
-  // bills dekhna bhi useful hai), lekin search laga ho to sirf
-  // matching results dikhao.
   const filteredBills = useMemo(() => {
     if (!search.trim()) return bills;
 
@@ -55,11 +67,16 @@ export default function PharmacyBillHistory() {
 
   const formatDate = (timestamp: any) => {
     if (!timestamp?.seconds) return "";
+
     const date = new Date(timestamp.seconds * 1000);
+
     return (
       date.toLocaleDateString() +
       " " +
-      date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      date.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
     );
   };
 
@@ -73,18 +90,27 @@ export default function PharmacyBillHistory() {
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
+        <BackButton />
 
-        <Text style={styles.headerTitle}>🧾 Pharmacy Bill History</Text>
-        <Text style={styles.headerSub}>
-          {filteredBills.length} bill{filteredBills.length !== 1 ? "s" : ""}
-        </Text>
+        <View style={styles.headerText}>
+          <Text style={[styles.headerTitle, rtlText]}>
+            🧾 {t("pharmacy.billHistory.title")}
+          </Text>
+
+          <Text style={[styles.headerSub, rtlText]}>
+            {filteredBills.length}{" "}
+            {filteredBills.length === 1
+              ? t("pharmacy.billHistory.bill")
+              : t("pharmacy.billHistory.bills")}
+          </Text>
+        </View>
       </View>
 
-      {/* SEARCH */}
       <View style={styles.searchBox}>
         <Ionicons name="search" size={20} color="#64748B" />
+
         <TextInput
-          placeholder="Search Patient ID / Name / Phone"
+          placeholder={t("pharmacy.billHistory.searchPlaceholder")}
           placeholderTextColor="#94A3B8"
           value={search}
           onChangeText={setSearch}
@@ -95,13 +121,17 @@ export default function PharmacyBillHistory() {
       {filteredBills.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Ionicons name="receipt-outline" size={70} color="#CBD5E1" />
-          <Text style={styles.emptyTitle}>
-            {search.trim() ? "No Matching Bills" : "No Bills Yet"}
-          </Text>
-          <Text style={styles.emptySub}>
+
+          <Text style={[styles.emptyTitle, rtlText]}>
             {search.trim()
-              ? "Try a different name, ID, or phone number."
-              : "Bills generated at the counter will appear here."}
+              ? t("pharmacy.billHistory.noMatchingBills")
+              : t("pharmacy.billHistory.noBillsYet")}
+          </Text>
+
+          <Text style={[styles.emptySub, rtlText]}>
+            {search.trim()
+              ? t("pharmacy.billHistory.tryDifferentSearch")
+              : t("pharmacy.billHistory.emptyMessage")}
           </Text>
         </View>
       ) : (
@@ -118,7 +148,9 @@ export default function PharmacyBillHistory() {
           >
             <View style={styles.row}>
               <Ionicons name="person" size={20} color="#0D9488" />
+
               <Text style={styles.name}>{bill.patientName}</Text>
+
               <View
                 style={[
                   styles.sourceBadge,
@@ -136,21 +168,36 @@ export default function PharmacyBillHistory() {
                   }}
                 >
                   {bill.source === "online"
-                    ? "🚚 Online Order"
-                    : "🏥 Pharmacy Counter"}
+                    ? `🚚 ${t("pharmacy.billHistory.onlineOrder")}`
+                    : `🏥 ${t("pharmacy.billHistory.pharmacyCounter")}`}
                 </Text>
               </View>
             </View>
+
             <Text style={styles.info}>
-              ID: {bill.patientId} • {bill.phone}
+              {t("pharmacy.billHistory.id")}: {bill.patientId} • {bill.phone}
             </Text>
-            <Text style={styles.info}>Doctor: {bill.doctorName || "N/A"}</Text>
-            <Text style={styles.info}>Items: {bill.items?.length}</Text>
+
+            <Text style={[styles.info, rtlText]}>
+              {t("pharmacy.billHistory.doctor")}: {bill.doctorName || "N/A"}
+            </Text>
+
+            <Text style={[styles.info, rtlText]}>
+              {t("pharmacy.billHistory.items")}: {bill.items?.length || 0}
+            </Text>
+
             <Text style={styles.date}>{formatDate(bill.createdAt)}</Text>
+
             <View style={styles.footerRow}>
-              <Text style={styles.total}>Rs {bill.total?.toFixed(0)}</Text>
-              <Text style={styles.pharmacist}>By: {bill.pharmacistName}</Text>
+              <Text style={styles.total}>
+                Rs {Number(bill.total || 0).toFixed(0)}
+              </Text>
+
+              <Text style={styles.pharmacist}>
+                {t("pharmacy.billHistory.by")}: {bill.pharmacistName || "N/A"}
+              </Text>
             </View>
+
             <View
               style={{
                 flexDirection: "row",
@@ -163,7 +210,8 @@ export default function PharmacyBillHistory() {
           </TouchableOpacity>
         ))
       )}
-      <View style={{ height: 40 }} />
+
+      <View style={{ height: 120 }} />
     </ScrollView>
   );
 }
@@ -174,13 +222,28 @@ const styles = StyleSheet.create({
   header: {
     backgroundColor: "#0D9488",
     paddingTop: 55,
+    flexDirection: "row",
     paddingBottom: 25,
+    alignItems: "center",
+    gap: 10,
     paddingHorizontal: 20,
     borderBottomLeftRadius: 25,
     borderBottomRightRadius: 25,
   },
-  headerTitle: { color: "#fff", fontSize: 22, fontWeight: "700" },
-  headerSub: { color: "#DBEAFE", marginTop: 4 },
+  headerText: {
+    flex: 1,
+    flexDirection: "column",
+    justifyContent: "center",
+  },
+  headerTitle: {
+    color: "#fff",
+    fontSize: 22,
+    fontWeight: "700",
+  },
+  headerSub: {
+    color: "#DBEAFE",
+    marginTop: 4,
+  },
   searchBox: {
     marginHorizontal: 15,
     marginTop: 18,
@@ -192,7 +255,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     elevation: 4,
   },
-  searchInput: { flex: 1, marginLeft: 12, fontSize: 15, color: "#111827" },
+  searchInput: {
+    flex: 1,
+    marginLeft: 12,
+    fontSize: 15,
+    color: "#111827",
+  },
   emptyContainer: {
     alignItems: "center",
     marginTop: 60,
@@ -219,7 +287,12 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   row: { flexDirection: "row", alignItems: "center", marginBottom: 8 },
-  name: { fontSize: 16, fontWeight: "700", marginLeft: 8, color: "#0F172A" },
+  name: {
+    fontSize: 16,
+    fontWeight: "700",
+    marginLeft: 8,
+    color: "#0F172A",
+  },
   info: { color: "#6B7280", marginBottom: 3 },
   date: { color: "#94A3B8", fontSize: 12, marginTop: 4 },
   footerRow: {

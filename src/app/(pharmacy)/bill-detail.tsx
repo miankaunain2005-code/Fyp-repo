@@ -1,6 +1,12 @@
+
+import BackButton from "@/src/components/BackButton";
+import DocActions from "@/src/components/DocActions";
 import { db } from "@/src/config/firebaseConfig";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
+import { pharmacyBillHtml } from "@/src/utils/docExport";
 import { Ionicons } from "@expo/vector-icons";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { doc, getDoc } from "firebase/firestore";
 import React, { useEffect, useState } from "react";
 import {
@@ -8,12 +14,17 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
 
 export default function BillDetail() {
   const { billId } = useLocalSearchParams();
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const rtlText = isUrdu
+    ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+    : {};
 
   const [loading, setLoading] = useState(true);
   const [bill, setBill] = useState<any>(null);
@@ -34,10 +45,10 @@ export default function BillDetail() {
     setLoading(false);
   };
 
-  // Full date + time, e.g. "9 Sep 2026, 4:30 PM"
   const formatDateTime = (timestamp: any) => {
     if (!timestamp?.seconds) return "N/A";
     const date = new Date(timestamp.seconds * 1000);
+
     return (
       date.toLocaleDateString("en-GB", {
         day: "numeric",
@@ -45,7 +56,10 @@ export default function BillDetail() {
         year: "numeric",
       }) +
       ", " +
-      date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      date.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
     );
   };
 
@@ -61,63 +75,86 @@ export default function BillDetail() {
     return (
       <View style={styles.center}>
         <Ionicons name="receipt-outline" size={70} color="#94A3B8" />
-        <Text style={styles.notFoundText}>Bill not found.</Text>
+        <Text style={[styles.notFoundText, rtlText]}>
+          {t("pharmacy.billDetail.notFound")}
+        </Text>
       </View>
     );
   }
 
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      {/* HEADER */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color="#fff" />
-        </TouchableOpacity>
-        <View style={{ marginLeft: 15 }}>
-          <Text style={styles.headerTitle}>🧾 Bill Details</Text>
-          <Text style={styles.headerSub}>
-            {bill.status === "Paid" ? "Payment Completed" : bill.status}
+        <BackButton />
+
+        <View style={{ marginLeft: 15, flex: 1 }}>
+          <Text style={[styles.headerTitle, rtlText]}>
+            🧾 {t("pharmacy.billDetail.title")}
+          </Text>
+
+          <Text style={[styles.headerSub, rtlText]}>
+            {bill.status === "Paid"
+              ? t("pharmacy.billDetail.paymentCompleted")
+              : bill.status}
+          </Text>
+        </View>
+
+        <DocActions
+          title={`${t("pharmacy.billDetail.pharmacyBill")} ${bill.billNumber || ""}`.trim()}
+          build={() => pharmacyBillHtml(bill)}
+        />
+      </View>
+
+      <View style={styles.timeCard}>
+        <Ionicons name="time-outline" size={26} color="#0D9488" />
+        <View style={{ marginLeft: 12 }}>
+          <Text style={[styles.timeLabel, rtlText]}>
+            {t("pharmacy.billDetail.purchasedOn")}
+          </Text>
+          <Text style={styles.timeValue}>
+            {formatDateTime(bill.createdAt)}
           </Text>
         </View>
       </View>
 
-      {/* PURCHASE TIME — sabse zaroori info upar */}
-      <View style={styles.timeCard}>
-        <Ionicons name="time-outline" size={26} color="#2563EB" />
-        <View style={{ marginLeft: 12 }}>
-          <Text style={styles.timeLabel}>Purchased On</Text>
-          <Text style={styles.timeValue}>{formatDateTime(bill.createdAt)}</Text>
-        </View>
-      </View>
-
-      {/* PATIENT INFO */}
       <View style={styles.card}>
-        <Text style={styles.cardHeading}>👤 Patient Information</Text>
+        <Text style={[styles.cardHeading, rtlText]}>
+          👤 {t("pharmacy.billDetail.patientInformation")}
+        </Text>
 
         <View style={styles.row}>
-          <Text style={styles.label}>Name</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("pharmacy.billDetail.name")}
+          </Text>
           <Text style={styles.value}>{bill.patientName || "N/A"}</Text>
         </View>
 
         <View style={styles.row}>
-          <Text style={styles.label}>Patient ID</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("pharmacy.billDetail.patientId")}
+          </Text>
           <Text style={styles.value}>{bill.patientId || "N/A"}</Text>
         </View>
 
         <View style={styles.row}>
-          <Text style={styles.label}>Phone</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("pharmacy.billDetail.phone")}
+          </Text>
           <Text style={styles.value}>{bill.phone || "N/A"}</Text>
         </View>
 
         <View style={styles.row}>
-          <Text style={styles.label}>Doctor</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("pharmacy.billDetail.doctor")}
+          </Text>
           <Text style={styles.value}>{bill.doctorName || "N/A"}</Text>
         </View>
       </View>
 
-      {/* PURCHASED MEDICINES */}
       <View style={styles.card}>
-        <Text style={styles.cardHeading}>💊 Purchased Medicines</Text>
+        <Text style={[styles.cardHeading, rtlText]}>
+          💊 {t("pharmacy.billDetail.purchasedMedicines")}
+        </Text>
 
         {(bill.items || []).map((item: any, index: number) => {
           const qty = Number(item.qty) || 0;
@@ -140,31 +177,37 @@ export default function BillDetail() {
                 <Text style={styles.medName}>
                   {item.selectedName || item.name}
                 </Text>
-                <Text style={styles.medSubtotal}>Rs {subtotal.toFixed(0)}</Text>
+                <Text style={styles.medSubtotal}>
+                  Rs {subtotal.toFixed(0)}
+                </Text>
               </View>
 
               {item.replaced && (
-                <Text style={styles.replacedNote}>
-                  Replaced from {item.originalName}
+                <Text style={[styles.replacedNote, rtlText]}>
+                  {t("pharmacy.billDetail.replacedFrom")}: {item.originalName}
                 </Text>
               )}
 
               {!!item.dosage && (
-                <Text style={styles.medInfo}>Dosage: {item.dosage}</Text>
+                <Text style={[styles.medInfo, rtlText]}>
+                  {t("pharmacy.billDetail.dosage")}: {item.dosage}
+                </Text>
               )}
 
               {!!item.instructions && (
-                <Text style={styles.medInfo}>
-                  Instructions: {item.instructions}
+                <Text style={[styles.medInfo, rtlText]}>
+                  {t("pharmacy.billDetail.instructions")}: {item.instructions}
                 </Text>
               )}
 
               <View style={styles.qtyPriceRow}>
                 <Text style={styles.qtyPriceText}>
-                  Qty: <Text style={styles.qtyPriceBold}>{qty}</Text>
+                  {t("pharmacy.billDetail.quantity")}:{" "}
+                  <Text style={styles.qtyPriceBold}>{qty}</Text>
                 </Text>
+
                 <Text style={styles.qtyPriceText}>
-                  Unit Price:{" "}
+                  {t("pharmacy.billDetail.unitPrice")}:{" "}
                   <Text style={styles.qtyPriceBold}>Rs {price}</Text>
                 </Text>
               </View>
@@ -173,36 +216,48 @@ export default function BillDetail() {
         })}
       </View>
 
-      {/* TOTAL */}
       <View style={styles.totalCard}>
         <View>
-          <Text style={styles.totalLabel}>Total Amount</Text>
+          <Text style={[styles.totalLabel, rtlText]}>
+            {t("pharmacy.billDetail.totalAmount")}
+          </Text>
+
           <Text style={styles.itemCountText}>
-            {(bill.items || []).length} item
-            {(bill.items || []).length !== 1 ? "s" : ""}
+            {(bill.items || []).length}{" "}
+            {(bill.items || []).length === 1
+              ? t("pharmacy.billDetail.item")
+              : t("pharmacy.billDetail.items")}
           </Text>
         </View>
+
         <Text style={styles.totalValue}>
           Rs {Number(bill.total || 0).toFixed(0)}
         </Text>
       </View>
 
-      {/* DISPENSED BY */}
       <View style={styles.card}>
-        <Text style={styles.cardHeading}>🧑‍⚕️ Dispensed By</Text>
+        <Text style={[styles.cardHeading, rtlText]}>
+          🧑‍⚕️ {t("pharmacy.billDetail.dispensedBy")}
+        </Text>
+
         <View style={styles.row}>
-          <Text style={styles.label}>Pharmacist</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("pharmacy.billDetail.pharmacist")}
+          </Text>
           <Text style={styles.value}>{bill.pharmacistName || "N/A"}</Text>
         </View>
+
         <View style={styles.row}>
-          <Text style={styles.label}>Bill ID</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("pharmacy.billDetail.billId")}
+          </Text>
           <Text style={styles.value} numberOfLines={1}>
             {bill.id}
           </Text>
         </View>
       </View>
 
-      <View style={{ height: 60 }} />
+      <View style={{ height: 120 }} />
     </ScrollView>
   );
 }
@@ -222,7 +277,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   header: {
-    backgroundColor: "#2563EB",
+    backgroundColor: "#0D9488",
     paddingTop: 55,
     paddingBottom: 25,
     paddingHorizontal: 20,
@@ -241,9 +296,8 @@ const styles = StyleSheet.create({
   },
   headerTitle: { color: "#fff", fontSize: 22, fontWeight: "800" },
   headerSub: { color: "#DBEAFE", marginTop: 4, fontSize: 13 },
-
   timeCard: {
-    backgroundColor: "#EFF6FF",
+    backgroundColor: "#ecf6f5",
     marginHorizontal: 15,
     marginTop: 18,
     borderRadius: 15,
@@ -251,7 +305,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "#BFDBFE",
+    borderColor: "#0D9488",
   },
   timeLabel: { color: "#1E40AF", fontSize: 12, fontWeight: "600" },
   timeValue: {
@@ -260,7 +314,6 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     marginTop: 2,
   },
-
   card: {
     backgroundColor: "#fff",
     marginHorizontal: 15,
@@ -292,7 +345,6 @@ const styles = StyleSheet.create({
     textAlign: "right",
     marginLeft: 10,
   },
-
   medRow: {
     borderTopWidth: 1,
     borderTopColor: "#F3F4F6",
@@ -307,7 +359,7 @@ const styles = StyleSheet.create({
   medName: { fontSize: 16, fontWeight: "700", color: "#111827", flex: 1 },
   medSubtotal: { fontSize: 16, fontWeight: "800", color: "#16A34A" },
   replacedNote: {
-    color: "#2563EB",
+    color: "#0D9488",
     fontSize: 12,
     fontWeight: "600",
     marginTop: 4,
@@ -323,7 +375,6 @@ const styles = StyleSheet.create({
   },
   qtyPriceText: { color: "#6B7280", fontSize: 13 },
   qtyPriceBold: { color: "#111827", fontWeight: "700" },
-
   totalCard: {
     backgroundColor: "#fff",
     marginHorizontal: 15,
@@ -337,5 +388,5 @@ const styles = StyleSheet.create({
   },
   totalLabel: { fontSize: 16, fontWeight: "700", color: "#0F172A" },
   itemCountText: { color: "#94A3B8", fontSize: 12, marginTop: 3 },
-  totalValue: { fontSize: 26, fontWeight: "800", color: "#2563EB" },
+  totalValue: { fontSize: 26, fontWeight: "800", color: "#0D9488" },
 });

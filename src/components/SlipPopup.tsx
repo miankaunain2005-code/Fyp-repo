@@ -1,42 +1,66 @@
+
+import DocActions from "@/src/components/DocActions";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
+import { slipHtml } from "@/src/utils/docExport";
 import React from "react";
 import { Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
 export default function SlipPopup({ visible, data, onClose }: any) {
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+  const textDirection = isUrdu ? { writingDirection: "rtl" as const } : {};
+
   return (
     <Modal visible={visible} transparent animationType="slide">
       <View style={styles.overlay}>
         <View style={styles.card}>
-          <Text style={styles.title}>🏥 OPD SLIP</Text>
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>🏥 {t("slip.title")}</Text>
+            <DocActions
+              tone="dark"
+              disabled={!data}
+              title={`${t("slip.title")} ${data?.token || ""}`.trim()}
+              build={() => slipHtml(data)}
+            />
+          </View>
 
-          <Text style={styles.token}>Token: {data?.token}</Text>
-          <Text style={styles.patientId}>Patient ID: {data?.patientId}</Text>
+          <Text style={styles.token}>{t("slip.token")}: {data?.token}</Text>
+          <Text style={styles.patientId}>{t("slip.patientId")}: {data?.patientId}</Text>
 
-          <Text>Name: {data?.name}</Text>
-          <Text>Age: {data?.age}</Text>
-          <Text>DOB: {data?.DOB}</Text>
-          <Text>Gender: {data?.gender}</Text>
-          <Text>Phone: {data?.phone}</Text>
-          <Text>Doctor: {data?.doctorName}</Text>
+          <Text style={textDirection}>{t("slip.name")}: {data?.name}</Text>
+          <Text style={textDirection}>{t("slip.age")}: {data?.age}</Text>
+          <Text style={textDirection}>{t("slip.dob")}: {data?.DOB}</Text>
+          <Text style={textDirection}>{t("slip.gender")}: {data?.gender}</Text>
+          <Text style={textDirection}>{t("slip.phone")}: {data?.phone}</Text>
+          <Text style={textDirection}>{t("slip.doctor")}: {data?.doctorName}</Text>
+
+          {data?.fee ? (
+            <Text style={textDirection}>
+              {t("slip.fee")}: Rs {data.fee} • {data.paymentStatus}
+            </Text>
+          ) : null}
 
           {data?.activationCode ? (
             <View style={styles.codeBox}>
-              <Text style={styles.codeLabel}>App Activation Code</Text>
+              <Text style={[styles.codeLabel, textDirection]}>{t("slip.activationCode")}</Text>
               <Text style={styles.codeValue}>{data.activationCode}</Text>
-              <Text style={styles.codeHint}>
-                App par signup karte waqt Patient ID aur ye code daalein. Purani
-                history mil jayegi. Code kisi ko na batayein.
+              <Text style={[styles.codeHint, textDirection]}>
+                {t("slip.activationHint")}
               </Text>
             </View>
           ) : null}
 
-          <Text style={styles.symptoms}>Symptoms: {data?.symptoms || "-"}</Text>
+          <Text style={[styles.symptoms, textDirection]}>
+            {t("slip.symptoms")}: {data?.symptoms || "-"}
+          </Text>
 
           <Text style={styles.time}>
             📅 {data?.date} | 🕒 {data?.time}
           </Text>
 
           <TouchableOpacity style={styles.btn} onPress={onClose}>
-            <Text style={{ color: "#fff" }}>Close</Text>
+            <Text style={{ color: "#fff" }}>{t("slip.close")}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -57,7 +81,13 @@ const styles = StyleSheet.create({
     padding: 20,
     borderRadius: 20,
   },
-  title: { fontSize: 22, fontWeight: "800", marginBottom: 10 },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
+  title: { fontSize: 22, fontWeight: "800" },
   token: { fontSize: 18, fontWeight: "700", color: "#2563EB" },
   patientId: {
     fontSize: 16,

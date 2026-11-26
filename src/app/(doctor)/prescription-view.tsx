@@ -1,6 +1,12 @@
+import BackButton from "@/src/components/BackButton";
+import DocActions from "@/src/components/DocActions";
+import PrescriptionLabCard from "@/src/components/PrescriptionLabCard";
 import { db } from "@/src/config/firebaseConfig";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
+import { prescriptionHtml } from "@/src/utils/docExport";
 import { Ionicons } from "@expo/vector-icons";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { doc, getDoc } from "firebase/firestore";
 import React, { useEffect, useState } from "react";
 import {
@@ -8,7 +14,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
 
@@ -25,6 +30,16 @@ type Medicine = {
 
 export default function DoctorPrescriptionView() {
   const { prescriptionId } = useLocalSearchParams();
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const rtlText = isUrdu
+    ? {
+      writingDirection: "rtl" as const,
+      textAlign: "right" as const,
+    }
+    : {};
+
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
 
@@ -37,10 +52,14 @@ export default function DoctorPrescriptionView() {
       const snap = await getDoc(
         doc(db, "prescriptions", prescriptionId as string),
       );
-      if (snap.exists()) setData({ id: snap.id, ...snap.data() });
+
+      if (snap.exists()) {
+        setData({ id: snap.id, ...snap.data() });
+      }
     } catch (error) {
       console.log(error);
     }
+
     setLoading(false);
   };
 
@@ -56,101 +75,193 @@ export default function DoctorPrescriptionView() {
     return (
       <View style={styles.loader}>
         <Ionicons name="document-outline" size={70} color="#94A3B8" />
-        <Text style={styles.loadingText}>Prescription not found.</Text>
+
+        <Text style={[styles.loadingText, rtlText]}>
+          {t("doctor.prescriptionView.notFound")}
+        </Text>
       </View>
     );
   }
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      style={styles.container}
+      showsVerticalScrollIndicator={false}
+    >
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color="#fff" />
-        </TouchableOpacity>
-        <View style={{ marginLeft: 15 }}>
-          <Text style={styles.headerTitle}>📋 Prescription</Text>
-          <Text style={styles.headerSubTitle}>Read-only view</Text>
+        <BackButton />
+
+        <View style={{ marginLeft: 15, flex: 1 }}>
+          <Text style={[styles.headerTitle, rtlText]}>
+            📋 {t("doctor.prescriptionView.title")}
+          </Text>
+
+          <Text style={[styles.headerSubTitle, rtlText]}>
+            {t("doctor.prescriptionView.readOnly")}
+          </Text>
         </View>
+
+        <DocActions
+          title={`Prescription ${data.patientId || ""}`.trim()}
+          build={() => prescriptionHtml(data)}
+        />
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.heading}>👤 Patient Information</Text>
+        <Text style={[styles.heading, rtlText]}>
+          👤 {t("doctor.prescriptionView.patientInformation")}
+        </Text>
+
         <View style={styles.row}>
-          <Text style={styles.label}>Name</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("doctor.profile.fullName")}
+          </Text>
           <Text style={styles.value}>{data.patientName}</Text>
         </View>
+
         <View style={styles.row}>
-          <Text style={styles.label}>Patient ID</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("doctor.search.patientId")}
+          </Text>
           <Text style={styles.value}>{data.patientId}</Text>
         </View>
+
         <View style={styles.row}>
-          <Text style={styles.label}>Age</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("doctor.search.age")}
+          </Text>
           <Text style={styles.value}>{data.age}</Text>
         </View>
+
         <View style={styles.row}>
-          <Text style={styles.label}>Gender</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("doctor.search.gender")}
+          </Text>
           <Text style={styles.value}>{data.gender}</Text>
         </View>
+
         <View style={styles.row}>
-          <Text style={styles.label}>Phone</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("doctor.search.phone")}
+          </Text>
           <Text style={styles.value}>{data.phone}</Text>
         </View>
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.heading}>👨‍⚕️ Doctor Information</Text>
+        <Text style={[styles.heading, rtlText]}>
+          👨‍⚕️ {t("doctor.prescriptionView.doctorInformation")}
+        </Text>
+
         <View style={styles.row}>
-          <Text style={styles.label}>Doctor</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("doctor.prescriptionView.doctor")}
+          </Text>
           <Text style={styles.value}>{data.doctorName}</Text>
         </View>
+
         <View style={styles.row}>
-          <Text style={styles.label}>Date</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("doctor.prescriptionView.date")}
+          </Text>
           <Text style={styles.value}>{data.date}</Text>
         </View>
 
         <View style={styles.row}>
-          <Text style={styles.label}>Time</Text>
+          <Text style={[styles.label, rtlText]}>
+            {t("doctor.prescriptionView.time")}
+          </Text>
           <Text style={styles.value}>{data.time}</Text>
         </View>
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.heading}>🩺 Consultation</Text>
-        <Text style={styles.sectionTitle}>Symptoms</Text>
-        <Text style={styles.description}>{data.symptoms || "N/A"}</Text>
-        <Text style={styles.sectionTitle}>Diagnosis</Text>
-        <Text style={styles.description}>{data.diagnosis || "N/A"}</Text>
-        <Text style={styles.sectionTitle}>Clinical Notes</Text>
-        <Text style={styles.description}>{data.notes || "No Notes"}</Text>
+        <Text style={[styles.heading, rtlText]}>
+          🩺 {t("doctor.prescriptionView.consultation")}
+        </Text>
+
+        <Text style={[styles.sectionTitle, rtlText]}>
+          {t("doctor.prescriptionView.symptoms")}
+        </Text>
+
+        <Text style={[styles.description, rtlText]}>
+          {data.symptoms || t("doctor.prescriptionView.noData")}
+        </Text>
+
+        <Text style={[styles.sectionTitle, rtlText]}>
+          {t("doctor.prescriptionView.diagnosis")}
+        </Text>
+
+        <Text style={[styles.description, rtlText]}>
+          {data.diagnosis || t("doctor.prescriptionView.noData")}
+        </Text>
+
+        <Text style={[styles.sectionTitle, rtlText]}>
+          {t("doctor.prescriptionView.clinicalNotes")}
+        </Text>
+
+        <Text style={[styles.description, rtlText]}>
+          {data.notes || t("doctor.prescriptionView.noNotes")}
+        </Text>
       </View>
 
+      <PrescriptionLabCard rx={data} viewer="doctor" />
+
       <View style={styles.card}>
-        <Text style={styles.heading}>💊 Prescribed Medicines</Text>
+        <Text style={[styles.heading, rtlText]}>
+          💊 {t("doctor.prescriptionView.prescribedMedicines")}
+        </Text>
+
         {data.medicines?.map((item: Medicine, index: number) => (
           <View key={index} style={styles.medicineCard}>
-            <Text style={styles.medicineName}>💊 {item.medicineName}</Text>
-            <Text style={styles.medicineInfo}>Dosage : {item.dosage}</Text>
-            <Text style={styles.medicineInfo}>Quantity : {item.quantity}</Text>
-            <Text style={styles.medicineInfo}>Duration : {item.duration}</Text>
-            <Text style={styles.medicineInfo}>
-              Instructions : {item.instructions}
+            <Text style={styles.medicineName}>
+              💊 {item.medicineName}
             </Text>
-            <Text style={styles.medicineInfo}>
-              Timing :{item.morning ? " 🌞 Morning" : ""}
-              {item.afternoon ? " ☀ Afternoon" : ""}
-              {item.night ? " 🌙 Night" : ""}
+
+            <Text style={[styles.medicineInfo, rtlText]}>
+              {t("doctor.prescriptionView.dosage")} : {item.dosage}
+            </Text>
+
+            <Text style={[styles.medicineInfo, rtlText]}>
+              {t("doctor.prescriptionView.quantity")} : {item.quantity}
+            </Text>
+
+            <Text style={[styles.medicineInfo, rtlText]}>
+              {t("doctor.prescriptionView.duration")} : {item.duration}
+            </Text>
+
+            <Text style={[styles.medicineInfo, rtlText]}>
+              {t("doctor.prescriptionView.instructions")} :{" "}
+              {item.instructions}
+            </Text>
+
+            <Text style={[styles.medicineInfo, rtlText]}>
+              {t("doctor.prescriptionView.timing")} :
+              {item.morning
+                ? ` 🌞 ${t("doctor.prescriptionView.morning")}`
+                : ""}
+              {item.afternoon
+                ? ` ☀ ${t("doctor.prescriptionView.afternoon")}`
+                : ""}
+              {item.night
+                ? ` 🌙 ${t("doctor.prescriptionView.night")}`
+                : ""}
             </Text>
           </View>
         ))}
       </View>
 
-      <View style={{ height: 40 }} />
+      <View style={{ height: 120 }} />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F4F7FC" },
+  container: {
+    flex: 1,
+    backgroundColor: "#F4F7FC",
+  },
+
   loader: {
     flex: 1,
     justifyContent: "center",
@@ -158,6 +269,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#F4F7FC",
     paddingHorizontal: 20,
   },
+
   loadingText: {
     marginTop: 15,
     fontSize: 16,
@@ -165,6 +277,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     textAlign: "center",
   },
+
   header: {
     backgroundColor: "#0D9488",
     paddingTop: 55,
@@ -175,6 +288,7 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 25,
     borderBottomRightRadius: 25,
   },
+
   backBtn: {
     width: 42,
     height: 42,
@@ -183,8 +297,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  headerTitle: { color: "#fff", fontSize: 22, fontWeight: "800" },
-  headerSubTitle: { color: "#E5E7EB", fontSize: 13, marginTop: 3 },
+
+  headerTitle: {
+    color: "#fff",
+    fontSize: 22,
+    fontWeight: "800",
+  },
+
+  headerSubTitle: {
+    color: "#E5E7EB",
+    fontSize: 13,
+    marginTop: 3,
+  },
+
   card: {
     backgroundColor: "#fff",
     marginHorizontal: 15,
@@ -193,12 +318,14 @@ const styles = StyleSheet.create({
     padding: 18,
     elevation: 4,
   },
+
   heading: {
     fontSize: 18,
     fontWeight: "800",
     color: "#111827",
     marginBottom: 14,
   },
+
   row: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -207,7 +334,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: "#F3F4F6",
   },
-  label: { color: "#6B7280", fontSize: 14, fontWeight: "600" },
+
+  label: {
+    color: "#6B7280",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+
   value: {
     color: "#111827",
     fontSize: 14,
@@ -215,6 +348,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     textAlign: "right",
   },
+
   sectionTitle: {
     marginTop: 10,
     marginBottom: 6,
@@ -222,6 +356,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#1F2937",
   },
+
   description: {
     backgroundColor: "#F9FAFB",
     borderRadius: 10,
@@ -232,6 +367,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#E5E7EB",
   },
+
   medicineCard: {
     backgroundColor: "#F9FAFB",
     borderRadius: 12,
@@ -240,11 +376,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#E5E7EB",
   },
+
   medicineName: {
     fontSize: 16,
     fontWeight: "700",
     color: "#111827",
     marginBottom: 8,
   },
-  medicineInfo: { color: "#4B5563", fontSize: 14, marginBottom: 5 },
+
+  medicineInfo: {
+    color: "#4B5563",
+    fontSize: 14,
+    marginBottom: 5,
+  },
 });

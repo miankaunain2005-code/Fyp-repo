@@ -1,5 +1,8 @@
+import BackButton from "@/src/components/BackButton";
 import { db } from "@/src/config/firebaseConfig";
 import { useAuth } from "@/src/context/AuthContext";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { calculatePrescribedQuantity } from "@/src/utils/prescriptionQuantity";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
@@ -25,6 +28,13 @@ import {
 } from "react-native";
 
 export default function PrescriptionDetail() {
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const rtlText = isUrdu
+    ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+    : {};
+
   const { prescriptionId } = useLocalSearchParams();
   const { user, profile } = useAuth();
 
@@ -34,8 +44,8 @@ export default function PrescriptionDetail() {
   const [prescription, setPrescription] = useState<any>(null);
 
   const [allMedicines, setAllMedicines] = useState<any[]>([]);
-
   const [billItems, setBillItems] = useState<any[]>([]);
+
   const normalizeMedicineName = (value: any) => {
     return String(value || "")
       .toLowerCase()
@@ -60,15 +70,11 @@ export default function PrescriptionDetail() {
 
     const prescribedSalt = normalizeSalt(prescriptionMedicine.salt);
 
-    // 1. Exact medicine name
-
     let match = medicines.find(
       (m) => normalizeMedicineName(m.name) === prescribedName,
     );
 
     if (match) return match;
-
-    // 2. If prescription has salt, use name + salt
 
     if (prescribedSalt) {
       match = medicines.find(
@@ -80,8 +86,6 @@ export default function PrescriptionDetail() {
 
       if (match) return match;
     }
-
-    // 3. Common small spelling difference
 
     const candidates = medicines.filter((m) => {
       const inventoryName = normalizeMedicineName(m.name);
@@ -98,38 +102,17 @@ export default function PrescriptionDetail() {
 
     return undefined;
   };
-  // Kisi bhi string (e.g. "2", "2 Tablets", "3 Days") se pehla number nikalta hai
+
   const parseNumber = (value: any, defaultValue: number = 1): number => {
     const match = String(value ?? "").match(/\d+(\.\d+)?/);
     if (!match) return defaultValue;
+
     const num = Number(match[0]);
+
     return isNaN(num) || num <= 0 ? defaultValue : num;
   };
 
-  // const calculateTotalQuantity = (medicine: any) => {
-  //   // Per-dose quantity: doctor ne "quantity" field mein diya
-  //   // (e.g. "2" ya "2 Tablets" -> 2)
-  //   const perDose = parseNumber(medicine.quantity, 1);
-
-  //   // Din mein kitni baar lena hai: morning/afternoon/night
-  //   // checkboxes count karke nikalte hain
-  //   const timesPerDay =
-  //     (medicine.morning ? 1 : 0) +
-  //     (medicine.afternoon ? 1 : 0) +
-  //     (medicine.night ? 1 : 0);
-
-  //   // Agar doctor ne koi timing select nahi ki, default 1 baar/din
-  //   const frequencyPerDay = timesPerDay > 0 ? timesPerDay : 1;
-
-  //   // Duration: "3 Days" -> 3
-  //   const durationDays = parseNumber(medicine.duration, 1);
-
-  //   return perDose * frequencyPerDay * durationDays;
-  // };
-
   const load = async () => {
-    // Prescription
-
     const prescriptionSnap = await getDoc(
       doc(db, "prescriptions", prescriptionId as string),
     );
@@ -147,8 +130,6 @@ export default function PrescriptionDetail() {
 
       setPrescription(prescriptionData);
 
-      // Inventory
-
       const medicineSnap = await getDocs(collection(db, "medicines"));
 
       const medicines = medicineSnap.docs.map((doc) => ({
@@ -158,71 +139,68 @@ export default function PrescriptionDetail() {
 
       setAllMedicines(medicines);
 
-      // Prepare Bill Items
+      const items = (prescriptionData.medicines || []).map(
+        (medicine: any) => {
+          const stockMedicine = findMedicineInInventory(medicine, medicines);
 
-      const items = (prescriptionData.medicines || []).map((medicine: any) => {
-        const stockMedicine = findMedicineInInventory(medicine, medicines);
+          const totalQuantity = calculatePrescribedQuantity(medicine);
+          const perDose = parseNumber(medicine.quantity, 1);
 
-        // TOTAL QUANTITY
+          const timesPerDay =
+            (medicine.morning ? 1 : 0) +
+            (medicine.afternoon ? 1 : 0) +
+            (medicine.night ? 1 : 0) || 1;
 
-        const totalQuantity = calculatePrescribedQuantity(medicine);
-        const perDose = parseNumber(medicine.quantity, 1);
-        const timesPerDay =
-          (medicine.morning ? 1 : 0) +
-          (medicine.afternoon ? 1 : 0) +
-          (medicine.night ? 1 : 0) || 1;
-        const durationDays = parseNumber(medicine.duration, 1);
-        const quantityBreakdown = `${perDose} × ${timesPerDay}/day × ${durationDays} days`;
+          const durationDays = parseNumber(medicine.duration, 1);
 
-        // ALTERNATES
-        //
-        // IMPORTANT:
-        // Only calculate/show alternatives when the
-        // prescribed medicine is unavailable.
+          const quantityBreakdown = `${perDose} × ${timesPerDay}/day × ${durationDays} days`;
 
-        let alternates: any[] = [];
+          let alternates: any[] = [];
 
-        const prescribedMedicineUnavailable =
-          !stockMedicine || Number(stockMedicine.stock || 0) < totalQuantity;
+          const prescribedMedicineUnavailable =
+            !stockMedicine ||
+            Number(stockMedicine.stock || 0) < totalQuantity;
 
-        if (prescribedMedicineUnavailable) {
-          const prescribedSalt = normalizeSalt(
-            medicine.salt || stockMedicine?.salt,
-          );
+          if (prescribedMedicineUnavailable) {
+            const prescribedSalt = normalizeSalt(
+              medicine.salt || stockMedicine?.salt,
+            );
 
-          if (prescribedSalt) {
-            alternates = medicines.filter((m) => {
-              const sameSalt = normalizeSalt(m.salt) === prescribedSalt;
+            if (prescribedSalt) {
+              alternates = medicines.filter((m) => {
+                const sameSalt = normalizeSalt(m.salt) === prescribedSalt;
 
-              const isDifferentMedicine = stockMedicine
-                ? m.id !== stockMedicine.id
-                : true;
+                const isDifferentMedicine = stockMedicine
+                  ? m.id !== stockMedicine.id
+                  : true;
 
-              const enoughStock = Number(m.stock || 0) >= totalQuantity;
+                const enoughStock =
+                  Number(m.stock || 0) >= totalQuantity;
 
-              return sameSalt && isDifferentMedicine && enoughStock;
-            });
+                return sameSalt && isDifferentMedicine && enoughStock;
+              });
+            }
           }
-        }
 
-        return {
-          medicineId: stockMedicine?.id,
-          originalName: medicine.medicineName,
-          selectedName: stockMedicine?.name || medicine.medicineName,
-          dosage: medicine.dosage || "",
-          instructions: medicine.instructions || "",
-          prescribedQty: totalQuantity,
-          quantityBreakdown, // 👈 naya field
-          qty: String(totalQuantity),
-          price: stockMedicine ? String(stockMedicine.price || 0) : "0",
-          stock: stockMedicine ? Number(stockMedicine.stock || 0) : 0,
-          inStock:
-            !!stockMedicine &&
-            Number(stockMedicine.stock || 0) >= totalQuantity,
-          alternateMedicines: alternates,
-          replaced: false,
-        };
-      });
+          return {
+            medicineId: stockMedicine?.id,
+            originalName: medicine.medicineName,
+            selectedName: stockMedicine?.name || medicine.medicineName,
+            dosage: medicine.dosage || "",
+            instructions: medicine.instructions || "",
+            prescribedQty: totalQuantity,
+            quantityBreakdown,
+            qty: String(totalQuantity),
+            price: stockMedicine ? String(stockMedicine.price || 0) : "0",
+            stock: stockMedicine ? Number(stockMedicine.stock || 0) : 0,
+            inStock:
+              !!stockMedicine &&
+              Number(stockMedicine.stock || 0) >= totalQuantity,
+            alternateMedicines: alternates,
+            replaced: false,
+          };
+        },
+      );
 
       setBillItems(items);
     } catch (error) {
@@ -231,7 +209,10 @@ export default function PrescriptionDetail() {
 
     setLoading(false);
   };
-  useEffect(() => { load(); }, [prescriptionId]);
+
+  useEffect(() => {
+    load();
+  }, [prescriptionId]);
 
   const updateItem = (index: number, field: string, value: any) => {
     setBillItems((prev) =>
@@ -245,10 +226,12 @@ export default function PrescriptionDetail() {
       ),
     );
   };
+
   const replaceMedicine = (index: number, medicine: any) => {
     setBillItems((prev) =>
       prev.map((item, i) => {
         if (i !== index) return item;
+
         const alternates = allMedicines.filter(
           (m) =>
             m.salt?.toLowerCase() === medicine.salt?.toLowerCase() &&
@@ -259,18 +242,12 @@ export default function PrescriptionDetail() {
 
         return {
           ...item,
-
           medicineId: medicine.id,
-
           selectedName: medicine.name,
-
           price: String(medicine.price),
-
           stock: medicine.stock,
-
           inStock: Number(medicine.stock || 0) >= Number(item.qty),
           replaced: true,
-
           alternateMedicines: alternates,
         };
       }),
@@ -289,29 +266,26 @@ export default function PrescriptionDetail() {
       const qty = Number(item.qty);
       const stock = Number(item.stock || 0);
 
-      // Quantity valid honi chahiye
       if (!Number.isInteger(qty) || qty <= 0) {
         Alert.alert(
-          "Invalid Quantity",
-          `Please enter a valid quantity for ${item.selectedName}.`,
+          t("pharmacy.prescriptionDetail.invalidQuantity"),
+          t("pharmacy.prescriptionDetail.enterValidQuantity"),
         );
         return false;
       }
 
-      // Medicine inventory mein available nahi
       if (!item.medicineId || stock <= 0) {
         Alert.alert(
-          "Medicine Unavailable",
-          `${item.selectedName} is out of stock.\nPlease select an alternate medicine.`,
+          t("pharmacy.prescriptionDetail.medicineUnavailable"),
+          t("pharmacy.prescriptionDetail.medicineOutOfStockSelectAlternate"),
         );
         return false;
       }
 
-      // Pharmacist requested quantity stock se zyada nahi ho sakti
       if (qty > stock) {
         Alert.alert(
-          "Insufficient Stock",
-          `${item.selectedName} has only ${stock} item(s) available.\n\nDoctor prescribed: ${item.prescribedQty}\nDispense quantity: ${qty}`,
+          t("pharmacy.prescriptionDetail.insufficientStock"),
+          t("pharmacy.prescriptionDetail.dispenseQuantityExceedsStock"),
         );
         return false;
       }
@@ -324,16 +298,21 @@ export default function PrescriptionDetail() {
     if (busy.current) return;
 
     if (billItems.length === 0) {
-      Alert.alert("Error", "No medicines found.");
-      return;
-    }
-    if (prescription?.dispensedAtPharmacy) {
       Alert.alert(
-        "Already Dispensed",
-        "Is prescription ka bill pehle ban chuka hai.",
+        t("common.error"),
+        t("pharmacy.prescriptionDetail.noMedicinesFound"),
       );
       return;
     }
+
+    if (prescription?.dispensedAtPharmacy) {
+      Alert.alert(
+        t("pharmacy.prescriptionDetail.alreadyDispensed"),
+        t("pharmacy.prescriptionDetail.prescriptionAlreadyBilled"),
+      );
+      return;
+    }
+
     if (!validateStock()) return;
 
     busy.current = true;
@@ -341,12 +320,23 @@ export default function PrescriptionDetail() {
 
     try {
       for (const item of billItems) {
-        const medicine = allMedicines.find((m) => m.id === item.medicineId);
-        if (!medicine) throw new Error(`${item.selectedName} not found.`);
+        const medicine = allMedicines.find(
+          (m) => m.id === item.medicineId,
+        );
 
-        const remaining = Number(medicine.stock) - Number(item.qty);
+        if (!medicine) {
+          throw new Error(
+            t("pharmacy.prescriptionDetail.medicineNotFound"),
+          );
+        }
+
+        const remaining =
+          Number(medicine.stock) - Number(item.qty);
+
         if (remaining < 0) {
-          throw new Error(`${item.selectedName} stock is insufficient.`);
+          throw new Error(
+            t("pharmacy.prescriptionDetail.stockInsufficient"),
+          );
         }
 
         await updateDoc(doc(db, "medicines", item.medicineId), {
@@ -376,14 +366,23 @@ export default function PrescriptionDetail() {
         dispensedAt: serverTimestamp(),
       });
 
-      Alert.alert("Success", "Bill generated successfully.", [
-        { text: "OK", onPress: () => router.replace("/(pharmacy)") },
-      ]);
+      Alert.alert(
+        t("common.success"),
+        t("pharmacy.prescriptionDetail.billGeneratedSuccessfully"),
+        [
+          {
+            text: t("common.ok"),
+            onPress: () => router.replace("/(pharmacy)"),
+          },
+        ],
+      );
     } catch (error: any) {
       console.log(error);
+
       Alert.alert(
-        "Billing Failed",
-        error?.message || "Unable to generate bill.",
+        t("pharmacy.prescriptionDetail.billingFailed"),
+        error?.message ||
+        t("pharmacy.prescriptionDetail.unableToGenerateBill"),
       );
     } finally {
       busy.current = false;
@@ -391,272 +390,376 @@ export default function PrescriptionDetail() {
     }
   };
 
-  if (loading)
+  if (loading) {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color="#0D9488" />
       </View>
     );
-  if (!prescription)
+  }
+
+  if (!prescription) {
     return (
       <View style={styles.center}>
-        <Text>Prescription not found.</Text>
+        <Text style={rtlText}>
+          {t("pharmacy.prescriptionDetail.prescriptionNotFound")}
+        </Text>
       </View>
     );
+  }
 
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>💊 Dispense Prescription</Text>
-        <Text style={styles.headerSubTitle}>{prescription.patientName}</Text>
+        <BackButton />
+
+        <View style={styles.headertext}>
+          <Text style={[styles.headerTitle, rtlText]}>
+            💊 {t("pharmacy.prescriptionDetail.dispensePrescription")}
+          </Text>
+        </View>
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.cardHeading}>👤 Patient Info</Text>
-        <Text style={styles.infoText}>ID: {prescription.patientId}</Text>
-        <Text style={styles.infoText}>Phone: {prescription.phone}</Text>
-        <Text style={styles.infoText}>Doctor: {prescription.doctorName}</Text>
+        <Text style={[styles.cardHeading, rtlText]}>
+          👤 {t("pharmacy.prescriptionDetail.patientInfo")}
+        </Text>
+
+        <Text style={[styles.infoText, rtlText]}>
+          {t("pharmacy.prescriptionDetail.name")}:{" "}
+          {prescription.patientName}
+        </Text>
+
+        <Text style={[styles.infoText, rtlText]}>
+          {t("pharmacy.prescriptionDetail.id")}:{" "}
+          {prescription.patientId}
+        </Text>
+
+        <Text style={[styles.infoText, rtlText]}>
+          {t("pharmacy.prescriptionDetail.phone")}:{" "}
+          {prescription.phone}
+        </Text>
+
+        <Text style={[styles.infoText, rtlText]}>
+          {t("pharmacy.prescriptionDetail.doctor")}:{" "}
+          {prescription.doctorName}
+        </Text>
       </View>
+
       <View style={styles.card}>
-        <Text style={styles.cardHeading}>💊 Medicines</Text>
+        <Text style={[styles.cardHeading, rtlText]}>
+          💊 {t("pharmacy.prescriptionDetail.medicines")}
+        </Text>
 
-        {billItems.map((item, index) => (
-          <View key={index} style={styles.medRow}>
-            <View
-              style={{
-                flexDirection: "row",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
-              <Text style={styles.medName}>{item.selectedName}</Text>
+        {billItems.map((item, index) => {
+          const stockNow = Number(item.stock || 0);
+          const qtyNow = Number(item.qty || 0);
 
-              {item.inStock ? (
-                <View
-                  style={{
-                    backgroundColor: "#DCFCE7",
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
-                    borderRadius: 15,
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: "#16A34A",
-                      fontWeight: "700",
-                      fontSize: 12,
-                    }}
-                  >
-                    IN STOCK
-                  </Text>
-                </View>
-              ) : (
-                <View
-                  style={{
-                    backgroundColor: "#FEE2E2",
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
-                    borderRadius: 15,
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: "#DC2626",
-                      fontWeight: "700",
-                      fontSize: 12,
-                    }}
-                  >
-                    OUT OF STOCK
-                  </Text>
-                </View>
-              )}
-            </View>
+          const outOfStock = !item.medicineId || stockNow <= 0;
+          const partial =
+            !outOfStock &&
+            stockNow < Number(item.prescribedQty || 0);
 
-            {item.replaced && (
-              <Text
-                style={{
-                  color: "#0D9488",
-                  marginTop: 5,
-                  fontWeight: "600",
-                }}
-              >
-                Replaced from {item.originalName}
-              </Text>
-            )}
+          const canDispense =
+            !outOfStock && qtyNow > 0 && qtyNow <= stockNow;
 
-            <Text style={styles.medSub}>{item.dosage}</Text>
-
-            <Text style={styles.medSub}>{item.instructions}</Text>
-
-            <Text style={{ marginTop: 8, color: "#64748B" }}>
-              Doctor Prescribed : {item.prescribedQty}
-            </Text>
-
-            {item.quantityBreakdown && (
-              <Text style={{ marginTop: 3, color: "#94A3B8", fontSize: 12 }}>
-                ({item.quantityBreakdown})
-              </Text>
-            )}
-
-            <Text
-              style={{
-                marginTop: 5,
-                color: "#64748B",
-              }}
-            >
-              Available Stock : {item.stock}
-            </Text>
-            {item.stock < item.prescribedQty && item.stock > 0 && (
-              <Text
-                style={{
-                  marginTop: 5,
-                  color: "#DC2626",
-                  fontSize: 12,
-                  fontWeight: "600",
-                }}
-              >
-                ⚠️ Full prescribed quantity is not available
-              </Text>
-            )}
-            {/* Qty + Price */}
-
-            <View style={styles.rowInputs}>
+          return (
+            <View key={index} style={styles.medRow}>
               <View
                 style={{
-                  flex: 1,
-                  marginRight: 10,
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "center",
                 }}
               >
-                <Text style={styles.label}> Dispense Quantity</Text>
+                <Text style={styles.medName}>{item.selectedName}</Text>
 
-                <TextInput
-                  value={item.qty}
-                  keyboardType="number-pad"
-                  onChangeText={(v) => updateItem(index, "qty", v)}
-                  style={styles.input}
-                />
-              </View>
-
-              <View
-                style={{
-                  flex: 1,
-                }}
-              >
-                <Text style={styles.label}>Price</Text>
-
-                <TextInput
-                  value={item.price}
-                  keyboardType="number-pad"
-                  onChangeText={(v) => updateItem(index, "price", v)}
-                  style={styles.input}
-                />
-              </View>
-            </View>
-
-            {/* Alternate Medicines */}
-
-            {!item.inStock && item.alternateMedicines.length > 0 && (
-              <View
-                style={{
-                  marginTop: 18,
-                }}
-              >
-                <Text
-                  style={{
-                    color: "#0D9488",
-                    fontWeight: "700",
-                    marginBottom: 10,
-                  }}
-                >
-                  Suggested Alternatives
-                </Text>
-
-                {item.alternateMedicines.map((alt: any) => (
-                  <TouchableOpacity
-                    key={alt.id}
+                {!outOfStock && !partial ? (
+                  <View
                     style={{
-                      backgroundColor: "#EFF6FF",
-                      borderRadius: 12,
-                      padding: 12,
-                      marginBottom: 10,
+                      backgroundColor: "#DCFCE7",
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 15,
                     }}
-                    onPress={() => replaceMedicine(index, alt)}
                   >
-                    <Text
-                      style={{
-                        fontWeight: "700",
-                        color: "#0D9488",
-                      }}
-                    >
-                      {alt.name}
-                    </Text>
-
-                    <Text
-                      style={{
-                        color: "#64748B",
-                        marginTop: 4,
-                      }}
-                    >
-                      Salt : {alt.salt}
-                    </Text>
-
                     <Text
                       style={{
                         color: "#16A34A",
-                        marginTop: 4,
+                        fontWeight: "700",
+                        fontSize: 12,
                       }}
                     >
-                      Stock : {alt.stock}
+                      {t("pharmacy.prescriptionDetail.inStock")}
+                    </Text>
+                  </View>
+                ) : partial ? (
+                  <View
+                    style={{
+                      backgroundColor: "#FEF3C7",
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 15,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: "#B45309",
+                        fontWeight: "700",
+                        fontSize: 12,
+                      }}
+                    >
+                      {canDispense
+                        ? t("pharmacy.prescriptionDetail.partialStock")
+                        : t("pharmacy.prescriptionDetail.shortStock")}
+                    </Text>
+                  </View>
+                ) : (
+                  <View
+                    style={{
+                      backgroundColor: "#FEE2E2",
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 15,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: "#DC2626",
+                        fontWeight: "700",
+                        fontSize: 12,
+                      }}
+                    >
+                      {t("pharmacy.prescriptionDetail.outOfStock")}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              {item.replaced && (
+                <Text
+                  style={{
+                    color: "#0D9488",
+                    marginTop: 5,
+                    fontWeight: "600",
+                  }}
+                >
+                  {t("pharmacy.prescriptionDetail.replacedFrom")}:{" "}
+                  {item.originalName}
+                </Text>
+              )}
+
+              <Text style={styles.medSub}>{item.dosage}</Text>
+              <Text style={styles.medSub}>{item.instructions}</Text>
+
+              <Text style={[{ marginTop: 8, color: "#64748B" }, rtlText]}>
+                {t("pharmacy.prescriptionDetail.doctorPrescribed")}:{" "}
+                {item.prescribedQty}
+              </Text>
+
+              {item.quantityBreakdown && (
+                <Text
+                  style={{
+                    marginTop: 3,
+                    color: "#94A3B8",
+                    fontSize: 12,
+                  }}
+                >
+                  ({item.quantityBreakdown})
+                </Text>
+              )}
+
+              <Text
+                style={[
+                  {
+                    marginTop: 5,
+                    color: "#64748B",
+                  },
+                  rtlText,
+                ]}
+              >
+                {t("pharmacy.prescriptionDetail.availableStock")}:{" "}
+                {item.stock}
+              </Text>
+
+              {partial && canDispense && (
+                <Text
+                  style={[
+                    {
+                      marginTop: 5,
+                      color: "#B45309",
+                      fontSize: 12,
+                      fontWeight: "600",
+                    },
+                    rtlText,
+                  ]}
+                >
+                  ⚠️ {t("pharmacy.prescriptionDetail.partialStockWarning")}
+                </Text>
+              )}
+
+              {partial && !canDispense && (
+                <Text
+                  style={[
+                    {
+                      marginTop: 5,
+                      color: "#DC2626",
+                      fontSize: 12,
+                      fontWeight: "600",
+                    },
+                    rtlText,
+                  ]}
+                >
+                  ⚠️ {t("pharmacy.prescriptionDetail.reduceQuantityWarning")}
+                </Text>
+              )}
+
+              <View style={styles.rowInputs}>
+                <View
+                  style={{
+                    flex: 1,
+                    marginRight: 10,
+                  }}
+                >
+                  <Text style={[styles.label, rtlText]}>
+                    {t("pharmacy.prescriptionDetail.dispenseQuantity")}
+                  </Text>
+
+                  <TextInput
+                    value={item.qty}
+                    keyboardType="number-pad"
+                    onChangeText={(v) => updateItem(index, "qty", v)}
+                    style={styles.input}
+                  />
+                </View>
+
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.label, rtlText]}>
+                    {t("pharmacy.prescriptionDetail.price")}
+                  </Text>
+
+                  <TextInput
+                    value={item.price}
+                    keyboardType="number-pad"
+                    onChangeText={(v) => updateItem(index, "price", v)}
+                    style={styles.input}
+                  />
+                </View>
+              </View>
+
+              {(outOfStock || partial) &&
+                item.alternateMedicines.length > 0 && (
+                  <View style={{ marginTop: 18 }}>
+                    <Text
+                      style={[
+                        {
+                          color: "#0D9488",
+                          fontWeight: "700",
+                          marginBottom: 10,
+                        },
+                        rtlText,
+                      ]}
+                    >
+                      {t("pharmacy.prescriptionDetail.suggestedAlternatives")}
+                    </Text>
+
+                    {item.alternateMedicines.map((alt: any) => (
+                      <TouchableOpacity
+                        key={alt.id}
+                        style={{
+                          backgroundColor: "#EFF6FF",
+                          borderRadius: 12,
+                          padding: 12,
+                          marginBottom: 10,
+                        }}
+                        onPress={() => replaceMedicine(index, alt)}
+                      >
+                        <Text
+                          style={{
+                            fontWeight: "700",
+                            color: "#0D9488",
+                          }}
+                        >
+                          {alt.name}
+                        </Text>
+
+                        <Text
+                          style={{
+                            color: "#64748B",
+                            marginTop: 4,
+                          }}
+                        >
+                          {t("pharmacy.prescriptionDetail.salt")}:{" "}
+                          {alt.salt}
+                        </Text>
+
+                        <Text
+                          style={{
+                            color: "#16A34A",
+                            marginTop: 4,
+                          }}
+                        >
+                          {t("pharmacy.prescriptionDetail.stock")}:{" "}
+                          {alt.stock}
+                        </Text>
+
+                        <Text
+                          style={{
+                            color: "#0D9488",
+                            marginTop: 8,
+                            fontWeight: "700",
+                          }}
+                        >
+                          {t("pharmacy.prescriptionDetail.replaceMedicine")}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+
+              {outOfStock &&
+                item.alternateMedicines.length === 0 && (
+                  <View
+                    style={{
+                      backgroundColor: "#FEF2F2",
+                      padding: 14,
+                      borderRadius: 12,
+                      marginTop: 15,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: "#DC2626",
+                        fontWeight: "700",
+                      }}
+                    >
+                      {t(
+                        "pharmacy.prescriptionDetail.noAlternateMedicine",
+                      )}
                     </Text>
 
                     <Text
                       style={{
-                        color: "#0D9488",
-                        marginTop: 8,
-                        fontWeight: "700",
+                        color: "#7F1D1D",
+                        marginTop: 5,
                       }}
                     >
-                      Replace Medicine
+                      {t(
+                        "pharmacy.prescriptionDetail.alternateRequiredToGenerateBill",
+                      )}
                     </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            )}
-
-            {!item.inStock && item.alternateMedicines.length === 0 && (
-              <View
-                style={{
-                  backgroundColor: "#FEF2F2",
-                  padding: 14,
-                  borderRadius: 12,
-                  marginTop: 15,
-                }}
-              >
-                <Text
-                  style={{
-                    color: "#DC2626",
-                    fontWeight: "700",
-                  }}
-                >
-                  No Alternate Medicine Available
-                </Text>
-
-                <Text
-                  style={{
-                    color: "#7F1D1D",
-                    marginTop: 5,
-                  }}
-                >
-                  Bill cannot be generated until this medicine is available.
-                </Text>
-              </View>
-            )}
-          </View>
-        ))}
+                  </View>
+                )}
+            </View>
+          );
+        })}
       </View>
 
       <View style={styles.totalCard}>
-        <Text style={styles.totalLabel}>Total Bill</Text>
+        <Text style={[styles.totalLabel, rtlText]}>
+          {t("pharmacy.prescriptionDetail.totalBill")}
+        </Text>
+
         <Text style={styles.totalValue}>Rs {total.toFixed(0)}</Text>
       </View>
 
@@ -670,11 +773,14 @@ export default function PrescriptionDetail() {
         ) : (
           <>
             <Ionicons name="receipt" size={20} color="#fff" />
-            <Text style={styles.generateBtnText}>Generate Bill & Dispense</Text>
+            <Text style={styles.generateBtnText}>
+              {t("pharmacy.prescriptionDetail.generateBillAndDispense")}
+            </Text>
           </>
         )}
       </TouchableOpacity>
-      <View style={{ height: 60 }} />
+
+      <View style={{ height: 120 }} />
     </ScrollView>
   );
 }
@@ -686,9 +792,17 @@ const styles = StyleSheet.create({
     backgroundColor: "#0D9488",
     paddingTop: 55,
     paddingBottom: 25,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
     paddingHorizontal: 20,
     borderBottomLeftRadius: 25,
     borderBottomRightRadius: 25,
+  },
+  headertext: {
+    flex: 1,
+    flexDirection: "column",
+    justifyContent: "center",
   },
   headerTitle: { color: "#fff", fontSize: 22, fontWeight: "700" },
   headerSubTitle: { color: "#E5E7EB", marginTop: 5 },

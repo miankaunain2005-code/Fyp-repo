@@ -1,8 +1,11 @@
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import { useVoiceDictation } from "@/src/hooks/useVoiceDictation";
 import { InventoryMedicine } from "@/src/utils/medicineMatch";
+import { correctText } from "@/src/utils/voiceCorrect";
 import { ParsedMedicine, ParsedVoice, parseVoice } from "@/src/utils/voiceParser";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
     Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from "react-native";
@@ -14,7 +17,34 @@ type Props = {
     onConfirm: (data: ParsedVoice) => void;
 };
 
-export default function VoicePrescriptionModal({ visible, onClose, inventory, onConfirm }: Props) {
+const KEYWORDS = [
+    "symptoms", "diagnosis", "medicines", "notes", "morning", "afternoon", "night",
+    "after meal", "before meal", "twice a day", "three times a day", "days", "next",
+];
+
+const suggestFor = (name: string, inventory: InventoryMedicine[]) => {
+    const q = name.trim().toLowerCase();
+    if (q.length < 2) return [];
+
+    const head = q.slice(0, 3);
+
+    return inventory
+        .filter((m: any) => {
+            const n = String(m.name || "").toLowerCase();
+            return n.includes(q) || q.includes(n) || n.startsWith(head);
+        })
+        .slice(0, 4);
+};
+
+export default function VoicePrescriptionModal({
+    visible,
+    onClose,
+    inventory,
+    onConfirm,
+}: Props) {
+    const { t } = useTranslation();
+    const { isUrdu } = useLanguage();
+
     const [lang, setLang] = useState("en-US");
     const [step, setStep] = useState<"record" | "review">("record");
     const [symptoms, setSymptoms] = useState("");
@@ -22,7 +52,19 @@ export default function VoicePrescriptionModal({ visible, onClose, inventory, on
     const [notes, setNotes] = useState("");
     const [meds, setMeds] = useState<ParsedMedicine[]>([]);
 
-    const v = useVoiceDictation(lang);
+    const rtl = isUrdu
+        ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+        : {};
+
+    const hints = useMemo(
+        () => [
+            ...inventory.map((m: any) => String(m.name || "")).filter(Boolean),
+            ...KEYWORDS,
+        ],
+        [inventory],
+    );
+
+    const v = useVoiceDictation(lang, hints);
 
     const close = () => {
         v.abort();
@@ -33,12 +75,19 @@ export default function VoicePrescriptionModal({ visible, onClose, inventory, on
 
     const process = () => {
         v.stop();
-        const full = (v.text + " " + v.interim).trim();
+
+        const full = correctText(v.display.trim(), inventory);
+
         if (!full) {
-            Alert.alert("Kuch nahi bola", "Pehle bolein ya text likhein.");
+            Alert.alert(
+                t("voicePrescription.nothingSpokenTitle"),
+                t("voicePrescription.nothingSpokenMessage"),
+            );
             return;
         }
+
         const p = parseVoice(full, inventory);
+
         setSymptoms(p.symptoms);
         setDiagnosis(p.diagnosis);
         setNotes(p.notes);
@@ -47,122 +96,385 @@ export default function VoicePrescriptionModal({ visible, onClose, inventory, on
     };
 
     const editMed = (i: number, patch: Partial<ParsedMedicine>) =>
-        setMeds((prev) => prev.map((m, j) => (j === i ? { ...m, ...patch } : m)));
+        setMeds((prev) =>
+            prev.map((m, j) => (j === i ? { ...m, ...patch } : m)),
+        );
+
+    const pickSuggestion = (i: number, it: any) =>
+        setMeds((prev) =>
+            prev.map((m, j) => {
+                if (j !== i) return m;
+
+                const stock = Number(it.stock || 0);
+
+                const issues = m.issues.filter(
+                    (x) =>
+                        !x.startsWith("Inventory") &&
+                        !x.startsWith("Out of stock") &&
+                        !x.startsWith("Dawai ka naam"),
+                );
+
+                if (stock <= 0) {
+                    issues.unshift(t("voicePrescription.outOfStock"));
+                }
+
+                return {
+                    ...m,
+                    medicineName: it.name,
+                    matched: true,
+                    stock,
+                    issues,
+                };
+            }),
+        );
 
     const confirm = () => {
         if (meds.some((m) => !m.medicineName.trim())) {
-            Alert.alert("Naam zaroori", "Har dawai ka naam likhein ya us card ko hata dein.");
+            Alert.alert(
+                t("voicePrescription.nameRequiredTitle"),
+                t("voicePrescription.nameRequiredMessage"),
+            );
             return;
         }
-        onConfirm({ symptoms, diagnosis, notes, medicines: meds });
+
+        onConfirm({
+            symptoms,
+            diagnosis,
+            notes,
+            medicines: meds,
+        });
+
         close();
     };
 
     return (
-        <Modal visible={visible} animationType="slide" onRequestClose={close}>
+        <Modal
+            visible={visible}
+            animationType="slide"
+            onRequestClose={close}
+        >
             <View style={s.screen}>
                 <View style={s.header}>
                     <TouchableOpacity style={s.closeBtn} onPress={close}>
                         <Ionicons name="close" size={22} color="#334155" />
                     </TouchableOpacity>
+
                     <View style={{ flex: 1 }}>
-                        <Text style={s.title}>🎙 Voice Prescription</Text>
-                        <Text style={s.sub}>{step === "record" ? "Bolein, phir Process dabayein" : "Check karein, phir Confirm"}</Text>
+                        <Text style={[s.title, rtl]}>
+                            🎙 {t("voicePrescription.title")}
+                        </Text>
+                        <Text style={[s.sub, rtl]}>
+                            {step === "record"
+                                ? t("voicePrescription.recordSubtitle")
+                                : t("voicePrescription.reviewSubtitle")}
+                        </Text>
                     </View>
                 </View>
 
                 {step === "record" ? (
-                    <ScrollView contentContainerStyle={{ padding: 18 }} keyboardShouldPersistTaps="handled">
+                    <ScrollView
+                        contentContainerStyle={{ padding: 18 }}
+                        keyboardShouldPersistTaps="handled"
+                    >
                         <View style={s.langRow}>
-                            {[["en-US", "English"], ["en-IN", "English (India)"]].map(([code, label]) => (
-                                <TouchableOpacity key={code} onPress={() => setLang(code)}
-                                    style={[s.langBtn, lang === code && s.langOn]} disabled={v.listening}>
-                                    <Text style={[s.langT, lang === code && { color: "#fff" }]}>{label}</Text>
+                            {[
+                                ["en-US", "English"],
+                                ["en-IN", "English (India)"],
+                            ].map(([code, label]) => (
+                                <TouchableOpacity
+                                    key={code}
+                                    onPress={() => setLang(code)}
+                                    style={[
+                                        s.langBtn,
+                                        lang === code && s.langOn,
+                                    ]}
+                                    disabled={v.listening}
+                                >
+                                    <Text
+                                        style={[
+                                            s.langT,
+                                            lang === code && { color: "#fff" },
+                                        ]}
+                                    >
+                                        {label}
+                                    </Text>
                                 </TouchableOpacity>
                             ))}
                         </View>
 
                         <View style={s.tip}>
-                            <Text style={{ fontWeight: "800", color: "#1E40AF" }}>Is tarah bolein</Text>
-                            <Text style={s.tipT}>
-                                Symptoms fever and sore throat. Diagnosis viral infection. Medicines Panadol 500 mg morning afternoon night 5 days after meal. Next Augmentin 625 twice a day 7 days.
+                            <Text style={[{ fontWeight: "800", color: "#1E40AF" }, rtl]}>
+                                {t("voicePrescription.speakExample")}
+                            </Text>
+
+                            <Text style={[s.tipT, rtl]}>
+                                {t("voicePrescription.exampleText")}
+                            </Text>
+
+                            <Text style={[s.tipT, { marginTop: 6 }, rtl]}>
+                                {t("voicePrescription.pauseHint")}
                             </Text>
                         </View>
 
                         <TouchableOpacity
-                            style={[s.mic, v.listening && { backgroundColor: "#DC2626" }]}
+                            style={[
+                                s.mic,
+                                v.listening && { backgroundColor: "#DC2626" },
+                            ]}
                             onPress={v.listening ? v.stop : v.start}
                         >
-                            <Ionicons name={v.listening ? "stop" : "mic"} size={30} color="#fff" />
-                            <Text style={s.micT}>{v.listening ? "Stop" : "Start Recording"}</Text>
+                            <Ionicons
+                                name={v.listening ? "stop" : "mic"}
+                                size={30}
+                                color="#fff"
+                            />
+                            <Text style={s.micT}>
+                                {v.listening
+                                    ? t("voicePrescription.listening")
+                                    : t("voicePrescription.startRecording")}
+                            </Text>
                         </TouchableOpacity>
 
-                        {!!v.error && <Text style={s.err}>{v.error}</Text>}
+                        {!!v.error && (
+                            <Text style={[s.err, rtl]}>{v.error}</Text>
+                        )}
 
-                        <Text style={s.label}>Text (edit kar sakte hain)</Text>
+                        <Text style={[s.label, rtl]}>
+                            {t("voicePrescription.textLabel")}
+                        </Text>
+
                         <TextInput
-                            value={v.text}
-                            onChangeText={v.setText}
+                            value={v.display}
+                            onChangeText={v.edit}
+                            editable={!v.listening}
                             multiline
-                            placeholder="Yahan aap ki awaaz ka text aayega..."
-                            style={s.box}
+                            placeholder={t("voicePrescription.speechPlaceholder")}
+                            style={[s.box, { minHeight: 140 }, rtl]}
                         />
-                        {!!v.interim && <Text style={s.interim}>{v.interim}</Text>}
 
                         <TouchableOpacity style={s.primary} onPress={process}>
-                            <Text style={s.primaryT}>Process Karein</Text>
+                            <Text style={s.primaryT}>
+                                {t("voicePrescription.process")}
+                            </Text>
                         </TouchableOpacity>
                     </ScrollView>
                 ) : (
-                    <ScrollView contentContainerStyle={{ padding: 18 }} keyboardShouldPersistTaps="handled">
-                        <Text style={s.label}>Symptoms</Text>
-                        <TextInput value={symptoms} onChangeText={setSymptoms} multiline style={s.box} />
-                        <Text style={s.label}>Diagnosis</Text>
-                        <TextInput value={diagnosis} onChangeText={setDiagnosis} multiline style={s.box} />
-                        <Text style={s.label}>Clinical Notes</Text>
-                        <TextInput value={notes} onChangeText={setNotes} multiline style={s.box} />
+                    <ScrollView
+                        contentContainerStyle={{ padding: 18 }}
+                        keyboardShouldPersistTaps="handled"
+                    >
+                        <Text style={[s.label, rtl]}>
+                            {t("voicePrescription.textLabelSymptoms")}
+                        </Text>
+                        <TextInput
+                            value={symptoms}
+                            onChangeText={setSymptoms}
+                            multiline
+                            style={[s.box, rtl]}
+                        />
 
-                        <Text style={[s.label, { marginTop: 14 }]}>Medicines ({meds.length})</Text>
-                        {meds.length === 0 && <Text style={s.mut}>Koi dawai nahi mili. Medicines keyword ke baad bolein.</Text>}
+                        <Text style={[s.label, rtl]}>
+                            {t("voicePrescription.diagnosis")}
+                        </Text>
+                        <TextInput
+                            value={diagnosis}
+                            onChangeText={setDiagnosis}
+                            multiline
+                            style={[s.box, rtl]}
+                        />
 
-                        {meds.map((m, i) => (
-                            <View key={i} style={s.card}>
-                                <View style={{ flexDirection: "row", alignItems: "center" }}>
-                                    <TextInput value={m.medicineName} onChangeText={(t) => editMed(i, { medicineName: t, matched: false })}
-                                        placeholder="Dawai ka naam" style={[s.in, { flex: 1, fontWeight: "800" }]} />
-                                    <TouchableOpacity onPress={() => setMeds((p) => p.filter((_, j) => j !== i))} style={{ marginLeft: 10 }}>
-                                        <Ionicons name="trash-outline" size={22} color="#DC2626" />
-                                    </TouchableOpacity>
-                                </View>
+                        <Text style={[s.label, rtl]}>
+                            {t("voicePrescription.clinicalNotes")}
+                        </Text>
+                        <TextInput
+                            value={notes}
+                            onChangeText={setNotes}
+                            multiline
+                            style={[s.box, rtl]}
+                        />
 
-                                {m.matched && (m.stock ?? 0) > 0 && <Text style={s.ok}>✅ Inventory mein hai (stock {m.stock})</Text>}
-                                {m.issues.map((x, k) => <Text key={k} style={s.warn}>⚠ {x}</Text>)}
+                        <Text style={[s.label, { marginTop: 14 }, rtl]}>
+                            {t("voicePrescription.medicines")} ({meds.length})
+                        </Text>
 
-                                <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-                                    <TextInput value={m.dosage} onChangeText={(t) => editMed(i, { dosage: t })} placeholder="Dose (500 mg)" style={[s.in, { flex: 1 }]} />
-                                    <TextInput value={m.quantity} onChangeText={(t) => editMed(i, { quantity: t })} placeholder="Qty (1 Tablet)" style={[s.in, { flex: 1 }]} />
-                                </View>
-                                <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-                                    <TextInput value={m.duration} onChangeText={(t) => editMed(i, { duration: t })} placeholder="Din (5 Days)" style={[s.in, { flex: 1 }]} />
-                                    <TextInput value={m.instructions} onChangeText={(t) => editMed(i, { instructions: t })} placeholder="Hidayat" style={[s.in, { flex: 1 }]} />
-                                </View>
+                        {meds.length === 0 && (
+                            <Text style={[s.mut, rtl]}>
+                                {t("voicePrescription.noMedicine")}
+                            </Text>
+                        )}
 
-                                <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-                                    {([["morning", "🌞 Morning"], ["afternoon", "☀ Afternoon"], ["night", "🌙 Night"]] as const).map(([k, label]) => (
-                                        <TouchableOpacity key={k} onPress={() => editMed(i, { [k]: !m[k] } as any)}
-                                            style={[s.tm, m[k] && s.tmOn]}>
-                                            <Text style={[s.tmT, m[k] && { color: "#fff" }]}>{label}</Text>
+                        {meds.map((m, i) => {
+                            const sugg = !m.matched
+                                ? suggestFor(m.medicineName, inventory)
+                                : [];
+
+                            return (
+                                <View key={i} style={s.card}>
+                                    <View style={{ flexDirection: "row", alignItems: "center" }}>
+                                        <TextInput
+                                            value={m.medicineName}
+                                            onChangeText={(value) =>
+                                                editMed(i, {
+                                                    medicineName: value,
+                                                    matched: false,
+                                                })
+                                            }
+                                            placeholder={t("voicePrescription.medicineNamePlaceholder")}
+                                            style={[
+                                                s.in,
+                                                { flex: 1, fontWeight: "800" },
+                                                rtl,
+                                            ]}
+                                        />
+
+                                        <TouchableOpacity
+                                            onPress={() =>
+                                                setMeds((p) =>
+                                                    p.filter((_, j) => j !== i),
+                                                )
+                                            }
+                                            style={{ marginLeft: 10 }}
+                                        >
+                                            <Ionicons
+                                                name="trash-outline"
+                                                size={22}
+                                                color="#DC2626"
+                                            />
                                         </TouchableOpacity>
+                                    </View>
+
+                                    {sugg.length > 0 && (
+                                        <View style={{ marginTop: 8 }}>
+                                            <Text style={[s.hint, rtl]}>
+                                                {t("voicePrescription.suggestionTitle")}
+                                            </Text>
+
+                                            <View
+                                                style={{
+                                                    flexDirection: "row",
+                                                    flexWrap: "wrap",
+                                                    gap: 6,
+                                                    marginTop: 6,
+                                                }}
+                                            >
+                                                {sugg.map((it: any) => (
+                                                    <TouchableOpacity
+                                                        key={it.id || it.name}
+                                                        style={s.chip}
+                                                        onPress={() =>
+                                                            pickSuggestion(i, it)
+                                                        }
+                                                    >
+                                                        <Text style={s.chipT}>
+                                                            {it.name}
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                ))}
+                                            </View>
+                                        </View>
+                                    )}
+
+                                    {m.matched && (m.stock ?? 0) > 0 && (
+                                        <Text style={[s.ok, rtl]}>
+                                            {t("voicePrescription.inInventory").replace(
+                                                "{stock}",
+                                                String(m.stock),
+                                            )}
+                                        </Text>
+                                    )}
+
+                                    {m.issues.map((x, k) => (
+                                        <Text key={k} style={[s.warn, rtl]}>
+                                            ⚠ {x}
+                                        </Text>
                                     ))}
+
+                                    <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+                                        <TextInput
+                                            value={m.dosage}
+                                            onChangeText={(value) =>
+                                                editMed(i, { dosage: value })
+                                            }
+                                            placeholder={t("voicePrescription.dosePlaceholder")}
+                                            style={[s.in, { flex: 1 }, rtl]}
+                                        />
+
+                                        <TextInput
+                                            value={m.quantity}
+                                            onChangeText={(value) =>
+                                                editMed(i, { quantity: value })
+                                            }
+                                            placeholder={t("voicePrescription.quantityPlaceholder")}
+                                            style={[s.in, { flex: 1 }, rtl]}
+                                        />
+                                    </View>
+
+                                    <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+                                        <TextInput
+                                            value={m.duration}
+                                            onChangeText={(value) =>
+                                                editMed(i, { duration: value })
+                                            }
+                                            placeholder={t("voicePrescription.durationPlaceholder")}
+                                            style={[s.in, { flex: 1 }, rtl]}
+                                        />
+
+                                        <TextInput
+                                            value={m.instructions}
+                                            onChangeText={(value) =>
+                                                editMed(i, { instructions: value })
+                                            }
+                                            placeholder={t("voicePrescription.instructionsPlaceholder")}
+                                            style={[s.in, { flex: 1 }, rtl]}
+                                        />
+                                    </View>
+
+                                    <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                                        {([
+                                            ["morning", t("voicePrescription.morning")],
+                                            ["afternoon", t("voicePrescription.afternoon")],
+                                            ["night", t("voicePrescription.night")],
+                                        ] as const).map(([key, label]) => (
+                                            <TouchableOpacity
+                                                key={key}
+                                                onPress={() =>
+                                                    editMed(i, {
+                                                        [key]: !m[key],
+                                                    } as any)
+                                                }
+                                                style={[
+                                                    s.tm,
+                                                    m[key] && s.tmOn,
+                                                ]}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        s.tmT,
+                                                        m[key] && { color: "#fff" },
+                                                    ]}
+                                                >
+                                                    {label}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        ))}
+                                    </View>
                                 </View>
-                            </View>
-                        ))}
+                            );
+                        })}
 
                         <TouchableOpacity style={s.primary} onPress={confirm}>
-                            <Text style={s.primaryT}>✅ Confirm aur Form Mein Bharein</Text>
+                            <Text style={s.primaryT}>
+                                {t("voicePrescription.confirm")}
+                            </Text>
                         </TouchableOpacity>
-                        <TouchableOpacity onPress={() => setStep("record")} style={{ alignItems: "center", padding: 14 }}>
-                            <Text style={{ color: "#64748B", fontWeight: "700" }}>← Wapas (dobara bolein)</Text>
+
+                        <TouchableOpacity
+                            onPress={() => setStep("record")}
+                            style={{ alignItems: "center", padding: 14 }}
+                        >
+                            <Text style={{ color: "#64748B", fontWeight: "700" }}>
+                                {t("voicePrescription.back")}
+                            </Text>
                         </TouchableOpacity>
                     </ScrollView>
                 )}
@@ -188,7 +500,6 @@ const s = StyleSheet.create({
     err: { color: "#DC2626", marginTop: 10, fontSize: 12 },
     label: { color: "#334155", fontWeight: "800", marginTop: 16, marginBottom: 6 },
     box: { backgroundColor: "#fff", borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 12, padding: 12, minHeight: 70, textAlignVertical: "top" },
-    interim: { color: "#94A3B8", marginTop: 6, fontStyle: "italic" },
     primary: { backgroundColor: "#16A34A", borderRadius: 12, height: 52, justifyContent: "center", alignItems: "center", marginTop: 20 },
     primaryT: { color: "#fff", fontWeight: "800", fontSize: 15 },
     mut: { color: "#94A3B8" },
@@ -196,6 +507,9 @@ const s = StyleSheet.create({
     in: { borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 9, backgroundColor: "#fff" },
     ok: { color: "#16A34A", fontSize: 12, marginTop: 6, fontWeight: "700" },
     warn: { color: "#B45309", fontSize: 12, marginTop: 4 },
+    hint: { color: "#64748B", fontSize: 12 },
+    chip: { backgroundColor: "#DBEAFE", borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
+    chipT: { color: "#1E40AF", fontWeight: "700", fontSize: 12 },
     tm: { flex: 1, paddingVertical: 9, borderRadius: 10, borderWidth: 1, borderColor: "#CBD5E1", alignItems: "center" },
     tmOn: { backgroundColor: "#2563EB", borderColor: "#2563EB" },
     tmT: { fontSize: 12, fontWeight: "700", color: "#334155" },

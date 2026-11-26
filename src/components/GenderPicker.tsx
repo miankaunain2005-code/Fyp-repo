@@ -1,19 +1,32 @@
+
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
 import React from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
 export default function GenderPicker({
     value, onChange, dark,
 }: { value: string; onChange: (v: string) => void; dark?: boolean }) {
+    const { t } = useTranslation();
+    const { isUrdu } = useLanguage();
+
     return (
         <View style={s.row}>
-            {["Male", "Female"].map((g) => (
+            {(["Male", "Female"] as const).map((g) => (
                 <TouchableOpacity
                     key={g}
                     onPress={() => onChange(g)}
                     style={[s.btn, dark && s.btnDark, value === g && s.active]}
                 >
-                    <Text style={[s.txt, dark && { color: "#fff" }, value === g && { color: "#fff" }]}>
-                        {g}
+                    <Text
+                        style={[
+                            s.txt,
+                            dark && { color: "#fff" },
+                            value === g && { color: "#fff" },
+                            isUrdu && { writingDirection: "rtl" },
+                        ]}
+                    >
+                        {g === "Male" ? t("gender.male") : t("gender.female")}
                     </Text>
                 </TouchableOpacity>
             ))}

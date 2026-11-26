@@ -13,7 +13,9 @@ import {
 export const getDoctors = async () => {
   const q = query(collection(db, "users"), where("role", "==", "doctor"));
   const snapshot = await getDocs(q);
-  return snapshot.docs.map((d) => ({ uid: d.id, ...d.data() }));
+  return snapshot.docs
+    .map((d) => ({ uid: d.id, ...d.data() }))
+    .filter((d: any) => d.active !== false);
 };
 
 export const createAppointment = async (data: any) => {

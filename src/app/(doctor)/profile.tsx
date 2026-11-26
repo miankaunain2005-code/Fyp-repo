@@ -1,6 +1,13 @@
+import BackButton from "@/src/components/BackButton";
+import LanguageSelector from "@/src/components/LanguageSelector";
 import { db } from "@/src/config/firebaseConfig";
 import { useAuth } from "@/src/context/AuthContext";
-import { formatPhoneInput, normalizeDigits } from "@/src/utils/inputFormatters";
+import { useLanguage } from "@/src/context/LanguageContext";
+import { useTranslation } from "@/src/hooks/useTranslation";
+import {
+  formatPhoneInput,
+  normalizeDigits,
+} from "@/src/utils/inputFormatters";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
@@ -18,6 +25,15 @@ import {
 
 export default function DoctorProfile() {
   const { user, logout } = useAuth();
+  const { t } = useTranslation();
+  const { isUrdu } = useLanguage();
+
+  const rtlText = isUrdu
+    ? {
+      writingDirection: "rtl" as const,
+      textAlign: "right" as const,
+    }
+    : {};
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -30,11 +46,12 @@ export default function DoctorProfile() {
 
   useEffect(() => {
     loadProfile();
-  },);
+  }, [user]);
 
   const loadProfile = async () => {
     try {
       if (!user) return;
+
       const snap = await getDoc(doc(db, "users", user.uid));
       const data = snap.data();
 
@@ -45,15 +62,21 @@ export default function DoctorProfile() {
     } catch (error) {
       console.log(error);
     }
+
     setLoading(false);
   };
+
   const handleSave = async () => {
     if (!name.trim()) {
-      Alert.alert("Required", "Name is required.");
+      Alert.alert(
+        t("doctor.profile.required"),
+        t("doctor.profile.nameRequired"),
+      );
       return;
     }
 
     setSaving(true);
+
     try {
       await updateDoc(doc(db, "users", user!.uid), {
         name,
@@ -61,27 +84,44 @@ export default function DoctorProfile() {
         specialization,
         qualification,
       });
+
       setEditing(false);
-      Alert.alert("Success", "Profile updated successfully.");
+
+      Alert.alert(
+        t("doctor.profile.success"),
+        t("doctor.profile.updated"),
+      );
     } catch (error) {
       console.log(error);
-      Alert.alert("Error", "Failed to update profile.");
+
+      Alert.alert(
+        t("doctor.profile.error"),
+        t("doctor.profile.updateFailed"),
+      );
     }
+
     setSaving(false);
   };
 
   const handleLogout = () => {
-    Alert.alert("Logout", "Are you sure?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Logout",
-        style: "destructive",
-        onPress: async () => {
-          await logout();
-          router.replace("/(auth)/login");
+    Alert.alert(
+      t("doctor.profile.logout"),
+      t("doctor.profile.logoutConfirm"),
+      [
+        {
+          text: t("doctor.profile.cancel"),
+          style: "cancel",
         },
-      },
-    ]);
+        {
+          text: t("doctor.profile.logout"),
+          style: "destructive",
+          onPress: async () => {
+            await logout();
+            router.replace("/(auth)/login");
+          },
+        },
+      ],
+    );
   };
 
   if (loading) {
@@ -93,14 +133,21 @@ export default function DoctorProfile() {
   }
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      style={styles.container}
+      showsVerticalScrollIndicator={false}
+    >
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color="#fff" />
-        </TouchableOpacity>
+        <BackButton />
+
         <View style={{ marginLeft: 15 }}>
-          <Text style={styles.headerTitle}>My Profile</Text>
-          <Text style={styles.headerSub}>Doctor Account</Text>
+          <Text style={[styles.headerTitle, rtlText]}>
+            {t("doctor.profile.title")}
+          </Text>
+
+          <Text style={[styles.headerSub, rtlText]}>
+            {t("doctor.profile.subtitle")}
+          </Text>
         </View>
       </View>
 
@@ -108,13 +155,22 @@ export default function DoctorProfile() {
         <View style={styles.avatar}>
           <Ionicons name="medical" size={50} color="#0D9488" />
         </View>
-        <Text style={styles.docName}>Dr. {name}</Text>
-        <Text style={styles.docSpec}>{specialization}</Text>
-      </View>
 
+        <Text style={[styles.docName, rtlText]}>
+          Dr. {name}
+        </Text>
+
+        <Text style={[styles.docSpec, rtlText]}>
+          {specialization}
+        </Text>
+      </View>
+      <LanguageSelector />
       <View style={styles.card}>
         <View style={styles.cardHeaderRow}>
-          <Text style={styles.cardHeading}>Doctor Information</Text>
+          <Text style={[styles.cardHeading, rtlText]}>
+            {t("doctor.profile.information")}
+          </Text>
+
           <TouchableOpacity onPress={() => setEditing(!editing)}>
             <Ionicons
               name={editing ? "close" : "create-outline"}
@@ -124,15 +180,21 @@ export default function DoctorProfile() {
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.label}>Full Name</Text>
+        <Text style={[styles.label, rtlText]}>
+          {t("doctor.profile.fullName")}
+        </Text>
+
         <TextInput
           value={name}
           onChangeText={setName}
           editable={editing}
-          style={[styles.input, !editing && styles.inputDisabled]}
+          style={[styles.input, !editing && styles.inputDisabled, rtlText]}
         />
 
-        <Text style={styles.label}>Phone</Text>
+        <Text style={[styles.label, rtlText]}>
+          {t("doctor.profile.phone")}
+        </Text>
+
         <TextInput
           value={phone}
           onChangeText={(text) => setPhone(formatPhoneInput(text))}
@@ -142,22 +204,28 @@ export default function DoctorProfile() {
           style={[styles.input, !editing && styles.inputDisabled]}
         />
 
-        <Text style={styles.label}>Specialization</Text>
+        <Text style={[styles.label, rtlText]}>
+          {t("doctor.profile.specialization")}
+        </Text>
+
         <TextInput
           value={specialization}
           onChangeText={setSpecialization}
           editable={editing}
-          placeholder="e.g. Cardiologist"
-          style={[styles.input, !editing && styles.inputDisabled]}
+          placeholder={t("doctor.profile.specializationPlaceholder")}
+          style={[styles.input, !editing && styles.inputDisabled, rtlText]}
         />
 
-        <Text style={styles.label}>Qualification</Text>
+        <Text style={[styles.label, rtlText]}>
+          {t("doctor.profile.qualification")}
+        </Text>
+
         <TextInput
           value={qualification}
           onChangeText={setQualification}
           editable={editing}
-          placeholder="e.g. MBBS, FCPS"
-          style={[styles.input, !editing && styles.inputDisabled]}
+          placeholder={t("doctor.profile.qualificationPlaceholder")}
+          style={[styles.input, !editing && styles.inputDisabled, rtlText]}
         />
 
         {editing && (
@@ -169,33 +237,56 @@ export default function DoctorProfile() {
             {saving ? (
               <ActivityIndicator color="#fff" />
             ) : (
-              <Text style={styles.saveBtnText}>Save Changes</Text>
+              <Text style={styles.saveBtnText}>
+                {t("doctor.profile.save")}
+              </Text>
             )}
           </TouchableOpacity>
         )}
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.cardHeading}>Account</Text>
+        <Text style={[styles.cardHeading, rtlText]}>
+          {t("doctor.profile.account")}
+        </Text>
+
         <View style={styles.row}>
-          <Text style={styles.label}>Email</Text>
+          <Text style={styles.label}>
+            {t("doctor.profile.email")}
+          </Text>
+
           <Text style={styles.value}>{user?.email}</Text>
         </View>
       </View>
 
-      <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
+      <TouchableOpacity
+        style={styles.logoutBtn}
+        onPress={handleLogout}
+      >
         <Ionicons name="log-out-outline" size={20} color="#fff" />
-        <Text style={styles.logoutText}>Logout</Text>
+
+        <Text style={styles.logoutText}>
+          {t("doctor.profile.logout")}
+        </Text>
       </TouchableOpacity>
 
-      <View style={{ height: 60 }} />
+      <View style={{ height: 120 }} />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F4F7FC" },
-  center: { flex: 1, justifyContent: "center", alignItems: "center" },
+  container: {
+    flex: 1,
+    backgroundColor: "#F4F7FC",
+  },
+
+  center: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+
   header: {
     backgroundColor: "#0D9488",
     paddingTop: 55,
@@ -206,6 +297,7 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 25,
     borderBottomRightRadius: 25,
   },
+
   backBtn: {
     width: 42,
     height: 42,
@@ -214,9 +306,24 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  headerTitle: { color: "#fff", fontSize: 22, fontWeight: "700" },
-  headerSub: { color: "#DBEAFE", marginTop: 3 },
-  avatarSection: { alignItems: "center", marginTop: 25, marginBottom: 5 },
+
+  headerTitle: {
+    color: "#fff",
+    fontSize: 22,
+    fontWeight: "700",
+  },
+
+  headerSub: {
+    color: "#DBEAFE",
+    marginTop: 3,
+  },
+
+  avatarSection: {
+    alignItems: "center",
+    marginTop: 25,
+    marginBottom: 5,
+  },
+
   avatar: {
     width: 90,
     height: 90,
@@ -226,8 +333,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 12,
   },
-  docName: { fontSize: 20, fontWeight: "800", color: "#0F172A" },
-  docSpec: { color: "#0D9488", marginTop: 4, fontWeight: "600" },
+
+  docName: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+
+  docSpec: {
+    color: "#0D9488",
+    marginTop: 4,
+    fontWeight: "600",
+  },
+
   card: {
     backgroundColor: "#fff",
     marginHorizontal: 15,
@@ -236,13 +354,20 @@ const styles = StyleSheet.create({
     padding: 18,
     elevation: 3,
   },
+
   cardHeaderRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: 15,
   },
-  cardHeading: { fontSize: 17, fontWeight: "700", color: "#0F172A" },
+
+  cardHeading: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+
   label: {
     color: "#6B7280",
     fontSize: 13,
@@ -250,7 +375,12 @@ const styles = StyleSheet.create({
     marginBottom: 5,
     marginTop: 10,
   },
-  value: { color: "#111827", fontWeight: "700" },
+
+  value: {
+    color: "#111827",
+    fontWeight: "700",
+  },
+
   input: {
     borderWidth: 1,
     borderColor: "#E5E7EB",
@@ -258,7 +388,12 @@ const styles = StyleSheet.create({
     padding: 12,
     color: "#111827",
   },
-  inputDisabled: { backgroundColor: "#F9FAFB", color: "#6B7280" },
+
+  inputDisabled: {
+    backgroundColor: "#F9FAFB",
+    color: "#6B7280",
+  },
+
   saveBtn: {
     backgroundColor: "#0D9488",
     height: 50,
@@ -267,8 +402,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: 18,
   },
-  saveBtnText: { color: "#fff", fontWeight: "700" },
-  row: { flexDirection: "row", justifyContent: "space-between" },
+
+  saveBtnText: {
+    color: "#fff",
+    fontWeight: "700",
+  },
+
+  row: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+
   logoutBtn: {
     backgroundColor: "#EF4444",
     marginHorizontal: 15,
@@ -279,5 +423,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  logoutText: { color: "#fff", fontWeight: "700", marginLeft: 8 },
+
+  logoutText: {
+    color: "#fff",
+    fontWeight: "700",
+    marginLeft: 8,
+  },
 });
