@@ -11,6 +11,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   query,
   updateDoc,
@@ -50,12 +51,35 @@ export default function CartScreen() {
         ...doc.data(),
       }));
 
-      setCart(
-        data.map((item: any) => ({
-          ...item,
-          quantity: item.quantity || 1,
-        })),
+      // Cart kholte waqt har dawai ka stock dobara live check (beech mein kisi aur ne order kar liya ho sakta hai)
+      const checked = await Promise.all(
+        data.map(async (item: any) => {
+          let liveStock: number | null = null;
+
+          try {
+            if (item.medicineId) {
+              const m = await getDoc(doc(db, "medicines", item.medicineId));
+              liveStock = m.exists() ? Number((m.data() as any).stock) || 0 : 0;
+            }
+          } catch (error) {
+            console.log(error);
+          }
+
+          const qty = item.quantity || 1;
+          const clamped =
+            liveStock !== null && liveStock > 0 ? Math.min(qty, liveStock) : qty;
+
+          if (clamped !== qty) {
+            updateDoc(doc(db, "cart", item.id), { quantity: clamped }).catch(
+              (error) => console.log(error),
+            );
+          }
+
+          return { ...item, quantity: clamped, liveStock };
+        }),
       );
+
+      setCart(checked);
     } catch (e) {
       console.log(e);
     } finally {
@@ -131,6 +155,20 @@ export default function CartScreen() {
     );
   };
 
+  // Alternate wali line ka note: likhte waqt state, kaam khatam hone par save
+  const handleNoteChange = (id: string, text: string) =>
+    setCart((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, lineNote: text } : item)),
+    );
+
+  const commitNote = async (id: string, text: string) => {
+    try {
+      await updateDoc(doc(db, "cart", id), { lineNote: String(text || "").trim() });
+    } catch (error) {
+      console.log(error);
+    }
+  };
+
   const commitQty = async (id: string, rawValue: any, maxQty?: number) => {
     let qty = parseInt(String(rawValue), 10);
 
@@ -144,6 +182,17 @@ export default function CartScreen() {
         t("cart.prescribedLimit").replace("{maxQty}", String(maxQty)),
       );
       qty = maxQty;
+    }
+
+    // Live stock se zyada nahi: 15 stock mein 16 likhne par 15 par ruk jaye
+    const live = cart.find((item) => item.id === id)?.liveStock;
+
+    if (live !== null && live !== undefined && live > 0 && qty > live) {
+      Alert.alert(
+        t("cart.stockLimitTitle"),
+        t("cart.stockLimitBody").replace("{stock}", String(live)),
+      );
+      qty = live;
     }
 
     setCart((prev) =>
@@ -162,6 +211,39 @@ export default function CartScreen() {
       <View style={{ flex: 1 }}>
         <Text style={[styles.name, textDirection]}>{item.name}</Text>
         <Text style={[styles.salt, textDirection]}>{item.salt}</Text>
+
+        {!!item.replacesName && (
+          <View style={styles.replaceBadge}>
+            <Text style={[styles.replaceBadgeText, textDirection]}>
+              {t("cart.replacementFor").replace("{name}", item.replacesName)}
+            </Text>
+          </View>
+        )}
+
+        <TextInput
+          style={[styles.lineNoteInput, textDirection]}
+          placeholder={t("cart.noteForAlternate")}
+          placeholderTextColor="#94A3B8"
+          multiline
+          maxLength={200}
+          value={item.lineNote || ""}
+          onChangeText={(text) => handleNoteChange(item.id, text)}
+          onEndEditing={() => commitNote(item.id, item.lineNote)}
+        />
+
+        {item.liveStock === 0 ? (
+          <Text style={[styles.warnText, { color: "#DC2626" }, textDirection]}>
+            {t("cart.outNow")}
+          </Text>
+        ) : item.maxQuantity && item.quantity < item.maxQuantity ? (
+          <Text style={[styles.warnText, textDirection]}>
+            {t("cart.lessThanPrescribed").replace(
+              "{required}",
+              String(item.maxQuantity),
+            )}
+          </Text>
+        ) : null}
+
         <Text style={styles.price}>
           Rs {item.price * item.quantity}
         </Text>
@@ -245,7 +327,13 @@ export default function CartScreen() {
 
           <TouchableOpacity
             style={styles.checkoutBtn}
-            onPress={() => router.push("/(main)/checkout")}
+            onPress={() => {
+              if (cart.some((item) => item.liveStock === 0)) {
+                Alert.alert(t("cart.outNow"), t("cart.removeOutOfStock"));
+                return;
+              }
+              router.push("/(main)/checkout");
+            }}
           >
             <Text style={{ color: "#fff", fontSize: 18, fontWeight: "700" }}>
               {t("cart.checkout")}
@@ -299,6 +387,28 @@ const styles = StyleSheet.create({
   name: { fontSize: 18, fontWeight: "700" },
   salt: { color: "#666", marginTop: 5 },
   price: { marginTop: 8, color: "#0D9488", fontWeight: "700" },
+
+  replaceBadge: {
+    alignSelf: "flex-start",
+    backgroundColor: "#CCFBF1",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+    marginTop: 6,
+  },
+  replaceBadgeText: { color: "#0F766E", fontSize: 12, fontWeight: "700" },
+  lineNoteInput: {
+    marginTop: 8,
+    minHeight: 40,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: "#F8FAFC",
+    fontSize: 13,
+  },
+  warnText: { marginTop: 4, color: "#B45309", fontSize: 12, fontWeight: "600" },
 
   limitText: {
     marginTop: 4,
@@ -391,3 +501,4 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
 });
+

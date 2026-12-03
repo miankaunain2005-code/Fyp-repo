@@ -5,9 +5,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { useLanguage } from "@/src/context/LanguageContext";
 import { useTranslation } from "@/src/hooks/useTranslation";
 import {
-    createLabOrder,
     getLabTests,
-    orderTotal,
     toOrderTest,
 } from "@/src/utils/labService";
 import {
@@ -298,55 +296,19 @@ export default function ConsultationScreen() {
                 createdAt: serverTimestamp(),
             });
 
-            if (hasLab) {
-                const lo = await createLabOrder({
-                    patientId: String(patientId || ""),
-                    userId: hasPatientUid ? patientUid : "",
-                    patientName: String(patientName || ""),
-                    phone: String(phone || ""),
-                    gender: String(gender || ""),
-                    age: String(age || ""),
-                    DOB: "",
-                    doctorId: user?.uid || "",
-                    doctorName: String(
-                        doctorName || user?.displayName || "Doctor",
-                    ),
-                    source: "doctor",
-                    requestedNotes: labNotes.trim(),
-                    tests: pickedTests,
-                    total: orderTotal(pickedTests),
-                    paid: false,
-                    status: "Requested",
-                    remarks: "",
-                    appointmentId: String(appointmentId || ""),
-                });
-
-                await updateDoc(rxRef, {
-                    labOrderId: lo.id,
-                    labOrderNo: lo.orderNo,
-                });
-
-                await notify(
-                    {
-                        patientName: String(patientName || ""),
-                        patientId: String(patientId || ""),
-                        phone: String(phone || ""),
-                        toRole: "lab",
-                        title: "Doctor ne lab test likhe",
-                        body: `${patientName} • ${pickedTests.length} tests • Dr. ${doctorName}`,
-                        refType: "labOrder",
-                        refId: lo.id,
-                    },
-                    user?.uid || "",
-                );
-            }
+            // Lab order yahan nahi banta: nuskhe mein sirf test likhe jate hain.
+            // Jab patient khud "Order tests" dabata hai tab lab order banta hai aur lab ko jata hai
+            // (PrescriptionLabCard).
 
             if (hasPatientUid) {
                 await notify(
                     {
                         toUid: patientUid,
-                        title: "Nayi prescription 💊",
-                        body: `Dr. ${doctorName} ne aap ki prescription likhi hai${hasLab ? " aur lab tests bhi likhe hain" : ""}.`,
+                        titleKey: "doctor.notifRxTitle",
+                        bodyKey: hasLab
+                            ? "doctor.notifRxBodyWithLab"
+                            : "doctor.notifRxBody",
+                        params: { doctor: String(doctorName || "") },
                         refType: "prescription",
                         refId: rxRef.id,
                     },
@@ -1091,3 +1053,4 @@ const styles = StyleSheet.create({
         alignItems: "center",
     },
 });
+

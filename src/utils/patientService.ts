@@ -1,5 +1,5 @@
 import { db } from "@/src/config/firebaseConfig";
-import { appText } from "@/src/utils/appLanguage";
+import { appTranslate } from "@/src/utils/appLanguage";
 import {
   collection, deleteDoc, deleteField, doc, getDoc, getDocs, limit, query,
   runTransaction, serverTimestamp, setDoc, updateDoc, where,
@@ -158,40 +158,25 @@ export const linkExistingRecord = async (
   const code = codeRaw.trim();
 
   if (!target || !code) {
-    throw new Error(appText(
-      "Enter both Patient ID and Activation Code.",
-      "پیشنٹ آئی ڈی اور ایکٹیویشن کوڈ دونوں درج کریں۔",
-    ));
+    throw new Error(appTranslate("patientService.enterPatientIdAndCode"));
   }
 
   if (target === currentPid) {
-    throw new Error(appText(
-      "This record is already connected to your account.",
-      "یہ ریکارڈ پہلے ہی آپ کے اکاؤنٹ سے منسلک ہے۔",
-    ));
+    throw new Error(appTranslate("patientService.alreadyConnected"));
   }
 
   if (!(await verifyActivationCode(target, code))) {
-    throw new Error(appText(
-      "Patient ID or activation code is incorrect, or the code has already been used.",
-      "پیشنٹ آئی ڈی یا کوڈ غلط ہے، یا یہ کوڈ پہلے استعمال ہو چکا ہے۔",
-    ));
+    throw new Error(appTranslate("patientService.invalidActivationCode"));
   }
 
   const targetSnap = await getDoc(doc(db, "patients", target));
 
   if (!targetSnap.exists()) {
-    throw new Error(appText(
-      "This Patient ID does not exist.",
-      "یہ پیشنٹ آئی ڈی موجود نہیں ہے۔",
-    ));
+    throw new Error(appTranslate("patientService.patientNotFound"));
   }
 
   if ((targetSnap.data() as any).linkedUserId) {
-    throw new Error(appText(
-      "This record is already linked to another account.",
-      "یہ ریکارڈ پہلے ہی کسی دوسرے اکاؤنٹ سے منسلک ہے۔",
-    ));
+    throw new Error(appTranslate("patientService.linkedToAnotherAccount"));
   }
 
   for (const col of ["appointments", "prescriptions"]) {
@@ -205,10 +190,7 @@ export const linkExistingRecord = async (
     );
 
     if (!s.empty) {
-      throw new Error(appText(
-        "This account already has appointments or prescriptions. Please contact reception to merge the records.",
-        "اس اکاؤنٹ پر پہلے سے اپائنٹمنٹس یا نسخے موجود ہیں۔ ریکارڈ ضم کروانے کے لیے استقبالیہ سے رابطہ کریں۔",
-      ));
+      throw new Error(appTranslate("patientService.recordsAlreadyExist"));
     }
   }
 

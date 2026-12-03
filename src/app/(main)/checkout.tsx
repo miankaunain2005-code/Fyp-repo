@@ -16,6 +16,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   query,
   serverTimestamp,
@@ -51,6 +52,8 @@ export default function CheckoutScreen() {
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  // Pharmacy ke liye optional note, misal: "Calpol syrup nahi, tablet chahiye"
+  const [pharmacyNote, setPharmacyNote] = useState("");
 
   const [payMethod, setPayMethod] = useState<"cod" | "online">("cod");
   const [showPaymentSheet, setShowPaymentSheet] = useState(false);
@@ -91,7 +94,28 @@ export default function CheckoutScreen() {
     setShowDeliveryModal(true);
   };
 
-  const placeOrder = async (payment?: PayInput) => {
+  // Place order se pehle aakhri bar live stock: kaun si line ab kam ya khatam hai
+  const findStockIssues = async () => {
+    const issues: { name: string; qty: number; stock: number }[] = [];
+
+    for (const item of cart) {
+      if (!item.medicineId) continue;
+
+      try {
+        const m = await getDoc(doc(db, "medicines", item.medicineId));
+        const stock = m.exists() ? Number((m.data() as any).stock) || 0 : 0;
+        const qty = Number(item.quantity) || 1;
+
+        if (stock < qty) issues.push({ name: item.name, qty, stock });
+      } catch (error) {
+        console.log(error);
+      }
+    }
+
+    return issues;
+  };
+
+  const placeOrder = async (payment?: PayInput, skipStockCheck?: boolean) => {
     if (busy.current) return;
 
     if (!phone.trim()) {
@@ -108,6 +132,39 @@ export default function CheckoutScreen() {
     setPlacing(true);
 
     try {
+      if (!skipStockCheck) {
+        const issues = await findStockIssues();
+
+        if (issues.length > 0) {
+          const list = issues
+            .map((i) =>
+              t("checkout.stockLine", {
+                name: i.name,
+                qty: i.qty,
+                stock: i.stock,
+              }),
+            )
+            .join("\n");
+
+          Alert.alert(
+            t("checkout.stockChangedTitle"),
+            t("checkout.stockChangedBody", { list }),
+            [
+              {
+                text: t("checkout.backToCart"),
+                style: "cancel",
+                onPress: () => router.replace("/(main)/cart"),
+              },
+              {
+                text: t("checkout.placeAnyway"),
+                onPress: () => placeOrder(payment, true),
+              },
+            ],
+          );
+          return;
+        }
+      }
+
       const userData: any = await getUserById(user?.uid || "");
       const pharmacy = await getPharmacyInfo();
 
@@ -120,6 +177,7 @@ export default function CheckoutScreen() {
         patientName: userData?.name || user?.displayName || "",
         patientPhone: phone.trim(),
         deliveryAddress: address.trim(),
+        patientNote: pharmacyNote.trim(),
         pharmacyName: pharmacy.name,
         pharmacyPhone: pharmacy.phone,
         items: cart.map((item) => ({
@@ -130,6 +188,14 @@ export default function CheckoutScreen() {
           qty: Number(item.quantity) || 1,
           medicineId: item.medicineId || "",
           prescriptionId: item.prescriptionId || "",
+          // Alternate ho to asli dawai ka naam; kam maujoodgi ka ishara
+          replacesName: item.replacesName || "",
+          replacesMedicineId: item.replacesMedicineId || "",
+          note: String(item.lineNote || "").trim(),
+          requiredQty: Number(item.maxQuantity) || Number(item.quantity) || 1,
+          lowStock:
+            !!item.maxQuantity &&
+            (Number(item.quantity) || 1) < Number(item.maxQuantity),
         })),
 
         prescriptionIds: Array.from(
@@ -171,10 +237,22 @@ export default function CheckoutScreen() {
             patientId: userData?.patientId || "",
             phone: phone.trim(),
             toRole: "pharmacy",
-            title: t("checkout.notificationTitle"),
-            body: `${userData?.name || "Patient"} • ${cart.length} ${t("checkout.items")} • Rs ${total.toFixed(0)} • ${payMethod === "cod" ? "COD" : "Online"}`,
+
+            titleKey: "checkout.notificationTitle",
+
+            bodyKey:
+              payMethod === "cod"
+                ? "checkout.cashOrderNotification"
+                : "checkout.onlineOrderNotification",
+
             refType: "order",
             refId: orderRef.id,
+
+            extra: {
+              orderTotal: total,
+              itemCount: cart.length,
+              paymentMethod: payMethod,
+            },
           },
           user?.uid || "",
         );
@@ -286,6 +364,12 @@ export default function CheckoutScreen() {
                 <Text style={[styles.salt, textDirection]}>
                   {item.salt}
                 </Text>
+
+                {!!item.replacesName && (
+                  <Text style={[styles.replaceText, textDirection]}>
+                    {t("checkout.replacesBadge", { name: item.replacesName })}
+                  </Text>
+                )}
               </View>
 
               <Text style={styles.price}>
@@ -388,6 +472,26 @@ export default function CheckoutScreen() {
                   multiline
                   value={address}
                   onChangeText={setAddress}
+                />
+              </View>
+
+              {/* PHARMACY NOTE */}
+
+              <Text style={[styles.inputLabel, textDirection]}>
+                {t("checkout.pharmacyNote")}
+              </Text>
+
+              <View style={[styles.inputWrapper, styles.addressWrapper]}>
+                <Ionicons name="create-outline" size={20} color="#64748B" />
+
+                <TextInput
+                  style={[styles.input, styles.addressInput, textDirection]}
+                  placeholder={t("checkout.notePlaceholder")}
+                  placeholderTextColor="#94A3B8"
+                  multiline
+                  maxLength={300}
+                  value={pharmacyNote}
+                  onChangeText={setPharmacyNote}
                 />
               </View>
 
@@ -661,6 +765,7 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
 
+  replaceText: { color: "#0F766E", fontSize: 12, fontWeight: "700", marginTop: 4 },
   inputLabel: {
     fontSize: 14,
     fontWeight: "700",
@@ -742,3 +847,4 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
 });
+

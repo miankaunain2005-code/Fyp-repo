@@ -1,93 +1,85 @@
-
+import { COLORS } from "@/src/constants/theme";
 import { useLanguage } from "@/src/context/LanguageContext";
+import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import {
+    StyleProp,
     StyleSheet,
     Text,
     TouchableOpacity,
     View,
+    ViewStyle,
 } from "react-native";
-import { COLORS } from "../constants/theme";
 
-const LanguageSelector = () => {
+type Props = { style?: StyleProp<ViewStyle> };
+
+const OPTIONS = [
+    { key: "en", label: "English" },
+    { key: "ur", label: "اردو" },
+] as const;
+
+export default function LanguageSelector({ style }: Props) {
     const { language, setLanguage } = useLanguage();
 
     return (
-        <View style={styles.container}>
+        <View style={[styles.container, style]}>
             <View style={styles.selector}>
-                <TouchableOpacity
-                    activeOpacity={0.85}
-                    style={[
-                        styles.option,
-                        language === "en" && styles.activeOption,
-                    ]}
-                    onPress={() => setLanguage("en")}
-                >
-                    <Text
-                        style={[
-                            styles.optionText,
-                            language === "en" && styles.activeText,
-                        ]}
-                    >
-                        EN
-                    </Text>
-                </TouchableOpacity>
+                <Ionicons
+                    name="language"
+                    size={16}
+                    color={COLORS.primary}
+                    style={{ marginLeft: 10 }}
+                />
 
-                <TouchableOpacity
-                    activeOpacity={0.85}
-                    style={[
-                        styles.option,
-                        language === "ur" && styles.activeOption,
-                    ]}
-                    onPress={() => setLanguage("ur")}
-                >
-                    <Text
-                        style={[
-                            styles.optionText,
-                            language === "ur" && styles.activeText,
-                        ]}
-                    >
-                        UR
-                    </Text>
-                </TouchableOpacity>
+                {OPTIONS.map((o) => {
+                    const on = language === o.key;
+
+                    return (
+                        <TouchableOpacity
+                            key={o.key}
+                            activeOpacity={0.85}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: on }}
+                            style={[styles.option, on && styles.activeOption]}
+                            onPress={() => setLanguage(o.key)}
+                        >
+                            <Text style={[styles.optionText, on && styles.activeText]}>
+                                {o.label}
+                            </Text>
+                        </TouchableOpacity>
+                    );
+                })}
             </View>
         </View>
     );
-};
-
-export default LanguageSelector;
+}
 
 const styles = StyleSheet.create({
     container: {
         alignItems: "flex-end",
-        marginRight: 25,
-        marginTop: 10,
+        marginHorizontal: 18,
+        marginTop: 12,
     },
     selector: {
-        width: 100,
-        height: 30,
-        borderWidth: 2,
+        height: 36,
+        borderWidth: 1.5,
         borderColor: COLORS.border,
-        borderRadius: 35,
+        borderRadius: 18,
         flexDirection: "row",
-        overflow: "hidden",
+        alignItems: "center",
         backgroundColor: "#FFFFFF",
+        paddingRight: 3,
+        elevation: 2,
     },
     option: {
-        flex: 1,
+        paddingHorizontal: 14,
+        height: 28,
         justifyContent: "center",
         alignItems: "center",
-        borderRadius: 35,
+        borderRadius: 14,
+        marginLeft: 4,
     },
-    activeOption: {
-        backgroundColor: COLORS.primaryDark,
-    },
-    optionText: {
-        fontSize: 14,
-        fontWeight: "700",
-        color: COLORS.primary,
-    },
-    activeText: {
-        color: "#FFFFFF",
-    },
+    activeOption: { backgroundColor: COLORS.primaryDark },
+    optionText: { fontSize: 13, fontWeight: "700", color: COLORS.primary },
+    activeText: { color: "#FFFFFF" },
 });

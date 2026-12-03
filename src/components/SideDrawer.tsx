@@ -46,6 +46,8 @@ export default function SideDrawer({
     ? { writingDirection: "rtl" as const, textAlign: "right" as const }
     : {};
 
+  const rowDirection = isUrdu ? "row-reverse" as const : "row" as const;
+
   const translateMenuLabel = (label: string) => {
     const labels: Record<string, string> = {
       "My Profile": t("sideDrawer.myProfile"),
@@ -96,13 +98,17 @@ export default function SideDrawer({
     >
       <Pressable style={styles.overlay} onPress={onClose} />
 
-      <View style={styles.drawer}>
+      <View
+        style={[
+          styles.drawer,
+        ]}
+      >
         <View style={[styles.profileSection, { backgroundColor: accentColor }]}>
           <View style={styles.avatar}>
             <Ionicons name="person" size={38} color={accentColor} />
           </View>
 
-          <Text style={styles.name} numberOfLines={1}>
+          <Text style={[styles.name, textDirection]} numberOfLines={1}>
             {name}
           </Text>
 
@@ -117,7 +123,10 @@ export default function SideDrawer({
           {menuItems.map((item, index) => (
             <TouchableOpacity
               key={index}
-              style={styles.menuItem}
+              style={[
+                styles.menuItem,
+                { flexDirection: rowDirection },
+              ]}
               onPress={() => {
                 onClose();
                 setTimeout(item.onPress, 200);
@@ -125,12 +134,21 @@ export default function SideDrawer({
             >
               <Ionicons name={item.icon} size={22} color="#475569" />
 
-              <Text style={[styles.menuLabel, textDirection]}>
+              <Text
+                style={[
+                  styles.menuLabel,
+                  textDirection,
+                  {
+                    marginLeft: isUrdu ? 0 : 15,
+                    marginRight: isUrdu ? 15 : 0,
+                  },
+                ]}
+              >
                 {translateMenuLabel(item.label)}
               </Text>
 
               <Ionicons
-                name="chevron-forward"
+                name={isUrdu ? "chevron-back" : "chevron-forward"}
                 size={18}
                 color="#CBD5E1"
               />
@@ -138,9 +156,30 @@ export default function SideDrawer({
           ))}
         </View>
 
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
-          <Ionicons name="log-out-outline" size={22} color="#fff" />
-          <Text style={[styles.logoutText, textDirection]}>
+        <TouchableOpacity
+          style={[
+            styles.logoutBtn,
+            { flexDirection: rowDirection },
+          ]}
+          onPress={handleLogout}
+        >
+          <Ionicons
+            name="log-out-outline"
+            size={22}
+            color="#fff"
+            style={isUrdu ? { transform: [{ scaleX: -1 }] } : undefined}
+          />
+
+          <Text
+            style={[
+              styles.logoutText,
+              textDirection,
+              {
+                marginLeft: isUrdu ? 0 : 8,
+                marginRight: isUrdu ? 8 : 0,
+              },
+            ]}
+          >
             {t("sideDrawer.logout")}
           </Text>
         </TouchableOpacity>

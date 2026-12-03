@@ -8,10 +8,15 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-const flagColor = (f: string) => (f === "High" ? "#DC2626" : "#D97706");
+const flagColor = (f: string) =>
+    f === "High" ? "#DC2626" : "#D97706";
 
-const fmt = (t: any) =>
-    t?.seconds ? new Date(t.seconds * 1000).toLocaleString() : "-";
+const fmt = (value: any, isUrdu: boolean) =>
+    value?.seconds
+        ? new Date(value.seconds * 1000).toLocaleString(
+            isUrdu ? "ur-PK" : "en-PK",
+        )
+        : "-";
 
 export default function LabReportView({ order }: { order: any }) {
     const [hospital, setHospital] = useState<any>({
@@ -24,15 +29,23 @@ export default function LabReportView({ order }: { order: any }) {
     const { isUrdu } = useLanguage();
 
     const textDirection = isUrdu
-        ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+        ? {
+            writingDirection: "rtl" as const,
+            textAlign: "right" as const,
+        }
         : {};
+
+    const rowDirection = isUrdu
+        ? ("row-reverse" as const)
+        : ("row" as const);
 
     useEffect(() => {
         getHospital().then(setHospital).catch(() => { });
     }, []);
 
     const ready =
-        order.status === "Report Ready" || order.status === "Delivered";
+        order.status === "Report Ready" ||
+        order.status === "Delivered";
 
     const statusText =
         order.status === "Report Ready"
@@ -54,47 +67,101 @@ export default function LabReportView({ order }: { order: any }) {
             )}
 
             <View style={s.card}>
-                {!!hospital.name && <Text style={s.hosp}>{hospital.name}</Text>}
-                {!!hospital.address && <Text style={s.hsub}>{hospital.address}</Text>}
+                {!!hospital.name && (
+                    <Text style={[s.hosp, textDirection]}>
+                        {hospital.name}
+                    </Text>
+                )}
+
+                {!!hospital.address && (
+                    <Text style={[s.hsub, textDirection]}>
+                        {hospital.address}
+                    </Text>
+                )}
 
                 {!!hospital.phone && (
-                    <Text style={s.hsub}>
+                    <Text style={[s.hsub, textDirection]}>
                         {t("labReportView.phone")}: {hospital.phone}
                     </Text>
                 )}
 
-                <Text style={s.title}>{t("labReportView.reportHeading")}</Text>
+                <Text style={[s.title, textDirection]}>
+                    {t("labReportView.reportHeading")}
+                </Text>
 
                 <View style={s.grid}>
-                    <Text style={[s.k, textDirection]}>{t("labReportView.patient")}</Text>
-                    <Text style={s.v}>{order.patientName}</Text>
+                    <Text style={[s.k, textDirection]}>
+                        {t("labReportView.patient")}
+                    </Text>
+                    <Text style={[s.v, textDirection]}>
+                        {order.patientName}
+                    </Text>
 
-                    <Text style={[s.k, textDirection]}>{t("labReportView.patientId")}</Text>
-                    <Text style={s.v}>{order.patientId}</Text>
+                    <Text style={[s.k, textDirection]}>
+                        {t("labReportView.patientId")}
+                    </Text>
+                    <Text style={[s.v, textDirection]}>
+                        {order.patientId}
+                    </Text>
 
-                    <Text style={[s.k, textDirection]}>{t("labReportView.ageGender")}</Text>
-                    <Text style={s.v}>{order.age} / {order.gender}</Text>
+                    <Text style={[s.k, textDirection]}>
+                        {t("labReportView.ageGender")}
+                    </Text>
+                    <Text style={[s.v, textDirection]}>
+                        {order.age} / {order.gender}
+                    </Text>
 
-                    <Text style={[s.k, textDirection]}>{t("labReportView.orderNo")}</Text>
-                    <Text style={s.v}>{order.orderNo}</Text>
+                    <Text style={[s.k, textDirection]}>
+                        {t("labReportView.orderNo")}
+                    </Text>
+                    <Text style={[s.v, textDirection]}>
+                        {order.orderNo}
+                    </Text>
 
-                    <Text style={[s.k, textDirection]}>{t("labReportView.referredBy")}</Text>
-                    <Text style={s.v}>
+                    <Text style={[s.k, textDirection]}>
+                        {t("labReportView.referredBy")}
+                    </Text>
+                    <Text style={[s.v, textDirection]}>
                         {order.doctorName
                             ? `Dr. ${order.doctorName}`
                             : t("labReportView.self")}
                     </Text>
 
-                    <Text style={[s.k, textDirection]}>{t("labReportView.reported")}</Text>
-                    <Text style={s.v}>{ready ? fmt(order.readyAt) : statusText}</Text>
+                    <Text style={[s.k, textDirection]}>
+                        {t("labReportView.reported")}
+                    </Text>
+                    <Text style={[s.v, textDirection]}>
+                        {ready
+                            ? fmt(order.readyAt, isUrdu)
+                            : statusText}
+                    </Text>
                 </View>
             </View>
 
             {!ready && (
                 <View style={s.card}>
-                    <View style={{ flexDirection: "row", alignItems: "center" }}>
-                        <Ionicons name="hourglass-outline" size={20} color="#D97706" />
-                        <Text style={[{ marginLeft: 8, fontWeight: "700" }, textDirection]}>
+                    <View
+                        style={{
+                            flexDirection: rowDirection,
+                            alignItems: "center",
+                        }}
+                    >
+                        <Ionicons
+                            name="hourglass-outline"
+                            size={20}
+                            color="#D97706"
+                        />
+
+                        <Text
+                            style={[
+                                {
+                                    marginLeft: isUrdu ? 0 : 8,
+                                    marginRight: isUrdu ? 8 : 0,
+                                    fontWeight: "700",
+                                },
+                                textDirection,
+                            ]}
+                        >
                             {t("labReportView.notReady")}
                         </Text>
                     </View>
@@ -103,78 +170,174 @@ export default function LabReportView({ order }: { order: any }) {
                         {t("labReportView.waitMessage")}
                     </Text>
 
-                    {(order.tests || []).map((test: any, i: number) => (
-                        <Text key={i} style={{ marginTop: 6 }}>
-                            • {test.name}
-                        </Text>
-                    ))}
+                    {(order.tests || []).map(
+                        (test: any, i: number) => (
+                            <Text
+                                key={i}
+                                style={[
+                                    { marginTop: 6 },
+                                    textDirection,
+                                ]}
+                            >
+                                • {test.name}
+                            </Text>
+                        ),
+                    )}
                 </View>
             )}
 
             {ready &&
-                (order.tests || []).map((test: any, ti: number) => (
-                    <View key={ti} style={s.card}>
-                        <Text style={[s.test, textDirection]}>{test.name}</Text>
+                (order.tests || []).map(
+                    (test: any, ti: number) => (
+                        <View key={ti} style={s.card}>
+                            <Text style={[s.test, textDirection]}>
+                                {test.name}
+                            </Text>
 
-                        <View style={[s.tr, s.th]}>
-                            <Text style={[s.c1, s.thT, textDirection]}>
-                                {t("labReportView.parameter")}
-                            </Text>
-                            <Text style={[s.c2, s.thT, textDirection]}>
-                                {t("labReportView.result")}
-                            </Text>
-                            <Text style={[s.c3, s.thT, textDirection]}>
-                                {t("labReportView.unit")}
-                            </Text>
-                            <Text style={[s.c4, s.thT, textDirection]}>
-                                {t("labReportView.normal")}
-                            </Text>
+                            <View
+                                style={[
+                                    s.tr,
+                                    s.th,
+                                    { flexDirection: rowDirection },
+                                ]}
+                            >
+                                <Text
+                                    style={[
+                                        s.c1,
+                                        s.thT,
+                                        textDirection,
+                                    ]}
+                                >
+                                    {t("labReportView.parameter")}
+                                </Text>
+
+                                <Text
+                                    style={[
+                                        s.c2,
+                                        s.thT,
+                                        textDirection,
+                                    ]}
+                                >
+                                    {t("labReportView.result")}
+                                </Text>
+
+                                <Text
+                                    style={[
+                                        s.c3,
+                                        s.thT,
+                                        textDirection,
+                                    ]}
+                                >
+                                    {t("labReportView.unit")}
+                                </Text>
+
+                                <Text
+                                    style={[
+                                        s.c4,
+                                        s.thT,
+                                        textDirection,
+                                    ]}
+                                >
+                                    {t("labReportView.normal")}
+                                </Text>
+                            </View>
+
+                            {(test.parameters || []).map(
+                                (p: any, pi: number) => {
+                                    const abnormal =
+                                        p.flag === "High" ||
+                                        p.flag === "Low";
+
+                                    return (
+                                        <View
+                                            key={pi}
+                                            style={[
+                                                s.tr,
+                                                {
+                                                    flexDirection:
+                                                        rowDirection,
+                                                },
+                                            ]}
+                                        >
+                                            <Text
+                                                style={[
+                                                    s.c1,
+                                                    textDirection,
+                                                ]}
+                                            >
+                                                {p.name}
+                                            </Text>
+
+                                            <Text
+                                                style={[
+                                                    s.c2,
+                                                    textDirection,
+                                                    abnormal && {
+                                                        color: flagColor(
+                                                            p.flag,
+                                                        ),
+                                                        fontWeight: "800",
+                                                    },
+                                                ]}
+                                            >
+                                                {p.value}
+                                                {abnormal
+                                                    ? p.flag === "High"
+                                                        ? " ▲"
+                                                        : " ▼"
+                                                    : ""}
+                                            </Text>
+
+                                            <Text
+                                                style={[
+                                                    s.c3,
+                                                    textDirection,
+                                                ]}
+                                            >
+                                                {p.unit}
+                                            </Text>
+
+                                            <Text
+                                                style={[
+                                                    s.c4,
+                                                    textDirection,
+                                                ]}
+                                            >
+                                                {p.low != null ||
+                                                    p.high != null
+                                                    ? `${p.low ?? ""}-${p.high ?? ""}`
+                                                    : "-"}
+                                            </Text>
+                                        </View>
+                                    );
+                                },
+                            )}
                         </View>
-
-                        {(test.parameters || []).map((p: any, pi: number) => {
-                            const abnormal = p.flag === "High" || p.flag === "Low";
-
-                            return (
-                                <View key={pi} style={s.tr}>
-                                    <Text style={[s.c1, textDirection]}>{p.name}</Text>
-
-                                    <Text
-                                        style={[
-                                            s.c2,
-                                            abnormal && {
-                                                color: flagColor(p.flag),
-                                                fontWeight: "800",
-                                            },
-                                        ]}
-                                    >
-                                        {p.value}
-                                        {abnormal ? (p.flag === "High" ? " ▲" : " ▼") : ""}
-                                    </Text>
-
-                                    <Text style={s.c3}>{p.unit}</Text>
-
-                                    <Text style={s.c4}>
-                                        {p.low != null || p.high != null
-                                            ? `${p.low ?? ""}-${p.high ?? ""}`
-                                            : "-"}
-                                    </Text>
-                                </View>
-                            );
-                        })}
-                    </View>
-                ))}
+                    ),
+                )}
 
             {ready && !!order.remarks && (
                 <View style={s.card}>
                     <Text style={[s.test, textDirection]}>
                         {t("labReportView.remarks")}
                     </Text>
-                    <Text style={textDirection}>{order.remarks}</Text>
+
+                    <Text style={textDirection}>
+                        {order.remarks}
+                    </Text>
                 </View>
             )}
 
             {ready && (
-                <Text style={[s.hsub, { textAlign: "center", marginTop: 14 }]}>
+                <Text
+                    style={[
+                        s.hsub,
+                        {
+                            textAlign: "center",
+                            marginTop: 14,
+                        },
+                    ]}
+                >
                     {t("labReportView.computerGenerated")}
                     {order.technicianName
                         ? ` ${t("labReportView.lab")}: ${order.technicianName}`

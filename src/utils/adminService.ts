@@ -11,7 +11,7 @@ import {
     collection, deleteField, doc, getDoc, getDocs, query,
     serverTimestamp, setDoc, updateDoc, where,
 } from "firebase/firestore";
-
+import { appTranslate } from "./appLanguage";
 export type StaffRole = "doctor" | "pharmacy" | "reception" | "lab";
 
 export const STAFF_ROLES: { key: StaffRole; label: string; icon: any; color: string }[] = [
@@ -34,8 +34,7 @@ export type Field = {
 };
 
 const COMMON: Field[] = [
-    { key: "name", label: "Full Name (Dr. na likhein)", placeholder: "Ali Khan", required: true },
-    { key: "phone", label: "Phone", placeholder: "03xx-xxxxxxx", keyboard: "number-pad", required: true },
+    { key: "name", label: "Full Name (without Dr.)", placeholder: "Ali Khan", required: true }, { key: "phone", label: "Phone", placeholder: "03xx-xxxxxxx", keyboard: "number-pad", required: true },
     { key: "cnic", label: "CNIC", placeholder: "3520212345671", keyboard: "number-pad" },
     { key: "address", label: "Address", multiline: true },
 ];
@@ -74,19 +73,35 @@ export function generatePassword(len = 10) {
 }
 
 // Form ki jaanch: add aur edit dono mein use hoti hai
-export function validateStaff(fields: Field[], vals: Record<string, string>): string | null {
+export function validateStaff(
+    fields: Field[],
+    vals: Record<string, string>
+): string | null {
     for (const f of fields) {
-        if (f.required && !(vals[f.key] || "").trim()) return `${f.label} zaroori hai.`;
+        if (f.required && !(vals[f.key] || "").trim()) {
+            return appTranslate("adminService.required")
+                .replace("{field}", f.label);
+        }
     }
-    if ((vals.name || "").trim().length < 3) return "Naam kam az kam 3 harf ka likhein.";
+
+    if ((vals.name || "").trim().length < 3) {
+        return appTranslate("adminService.invalidName");
+    }
 
     const phone = (vals.phone || "").replace(/\D/g, "");
-    if (phone.length < 10 || phone.length > 13) return "Phone number theek nahi (jaise 03001234567).";
+    if (phone.length < 10 || phone.length > 13) {
+        return appTranslate("adminService.invalidPhone");
+    }
 
     const cnic = (vals.cnic || "").replace(/\D/g, "");
-    if (cnic && cnic.length !== 13) return "CNIC 13 digits ka hona chahiye.";
+    if (cnic && cnic.length !== 13) {
+        return appTranslate("adminService.invalidCnic");
+    }
 
-    if (vals.fee && !/^\d+$/.test(vals.fee.trim())) return "Fee sirf number mein likhein.";
+    if (vals.fee && !/^\d+$/.test(vals.fee.trim())) {
+        return appTranslate("adminService.invalidFee");
+    }
+
     return null;
 }
 
@@ -138,8 +153,9 @@ export async function createStaffAccount(
 export async function deleteStaffAccount(uid: string, adminUid: string, extra: Record<string, any> = {}) {
     const ref = doc(db, "users", uid);
     const snap = await getDoc(ref);
-    if (!snap.exists()) throw new Error("Account nahi mila.");
-    const old: any = snap.data();
+    if (!snap.exists()) {
+        throw new Error(appTranslate("adminService.accountNotFound"));
+    } const old: any = snap.data();
 
     await setDoc(ref, {
         uid,
@@ -199,8 +215,9 @@ export async function reissueStaffAccount(
     adminUid: string,
 ) {
     const snap = await getDoc(doc(db, "users", oldUid));
-    if (!snap.exists()) throw new Error("Purana account nahi mila.");
-    const old: any = snap.data();
+    if (!snap.exists()) {
+        throw new Error(appTranslate("adminService.oldAccountNotFound"));
+    } const old: any = snap.data();
 
     const profile: Record<string, any> = { gender: old.gender || "" };
     staffFields(old.role).forEach((f) => { profile[f.key] = old[f.key] ?? ""; });
@@ -236,12 +253,23 @@ export async function cancelEmailChange(uid: string) {
 
 export const friendlyAuthError = (e: any) => {
     switch (e?.code) {
-        case "auth/email-already-in-use": return "Ye email pehle se kisi account mein use ho rahi hai.";
-        case "auth/invalid-email": return "Email ka format theek nahi.";
-        case "auth/weak-password": return "Password kamzor hai (kam az kam 8 characters).";
-        case "auth/network-request-failed": return "Internet check karein.";
+        case "auth/email-already-in-use":
+            return appTranslate("adminService.emailAlreadyUsed");
+
+        case "auth/invalid-email":
+            return appTranslate("adminService.invalidEmail");
+
+        case "auth/weak-password":
+            return appTranslate("adminService.weakPassword");
+
+        case "auth/network-request-failed":
+            return appTranslate("adminService.networkError");
+
         case "permission-denied":
-        case "firestore/permission-denied": return "Permission nahi mili. Firestore rules check karein.";
-        default: return e?.message || "Kuch ghalat ho gaya.";
+        case "firestore/permission-denied":
+            return appTranslate("adminService.permissionDenied");
+
+        default:
+            return e?.message || appTranslate("adminService.generalError");
     }
 };

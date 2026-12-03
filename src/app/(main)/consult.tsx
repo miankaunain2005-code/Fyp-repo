@@ -213,7 +213,8 @@ export default function Consult() {
       await doGenerate(pay);
       return true;
     } catch (e: any) {
-      console.log(e);
+      // Asal wajah console mein, taake "save nahi hua" ke peeche ka sabab nazar aaye
+      console.log("BOOKING ERROR:", e?.code, e?.message);
 
       const m = String(e?.message || "");
       const errorText = m.includes("TID")
@@ -272,7 +273,7 @@ export default function Consult() {
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={{ padding: 20, paddingBottom: 120 }}
+      contentContainerStyle={{ padding: 10, paddingBottom: 120 }}
     >
       <Text style={[styles.title, textDirection]}>
         {t("consult.title")}
@@ -433,6 +434,7 @@ export default function Consult() {
         onClose={() => setVisible(false)}
       />
     </ScrollView>
+
   );
 }
 
@@ -441,12 +443,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.background,
   },
-
   title: {
     fontSize: 26,
     fontWeight: "800",
     marginBottom: 20,
-    marginTop: 40,
     textAlign: "center",
   },
 
@@ -506,3 +506,4 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
 });
+

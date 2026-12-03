@@ -83,6 +83,7 @@ export default function LabDashboard() {
                 .toLowerCase()
                 .includes(searchText)
         );
+
     }, [orders, filter, search]);
 
     const active = orders.filter((o) =>
@@ -97,14 +98,14 @@ export default function LabDashboard() {
                 <View>
                     <Text style={s.logo}>MediCare AI</Text>
                     <Text style={[s.sub, rtlText]}>
-                        Lab • {profile?.name || t("lab.dashboard.technician")}
+                        {t("navigation.dashboard")} • {profile?.name || t("lab.dashboard.technician")}
                     </Text>
                 </View>
 
                 <View style={s.headerIcons}>
                     <TouchableOpacity
                         style={s.iconBtn}
-                        onPress={() => router.push("/(doctor)/notifications")}
+                        onPress={() => router.push("/(lab)/notifications")}
                     >
                         <Ionicons name="notifications" size={24} color="#0D9488" />
                         {unread > 0 && (
@@ -151,35 +152,20 @@ export default function LabDashboard() {
                 </Text>
             </TouchableOpacity>
 
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
-                <TouchableOpacity
-                    style={s.second}
-                    onPress={() => router.push("/(lab)/find-report")}
-                >
+            <View style={s.quickGrid}>
+                <TouchableOpacity style={s.second} onPress={() => router.push("/(lab)/find-report")}>
                     <Ionicons name="search" size={20} color="#0D9488" />
-                    <Text style={[s.secondT, rtlText]}>
-                        {t("lab.dashboard.findReport")}
-                    </Text>
+                    <Text style={[s.secondT, rtlText]}>{t("lab.dashboard.findReport")}</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                    style={[s.second, { marginTop: 10 }]}
-                    onPress={() => router.push("/(lab)/history")}
-                >
+                <TouchableOpacity style={s.second} onPress={() => router.push("/(lab)/history")}>
                     <Ionicons name="time" size={20} color="#0D9488" />
-                    <Text style={[s.secondT, rtlText]}>
-                        {t("lab.dashboard.reportBillHistory")}
-                    </Text>
+                    <Text style={[s.secondT, rtlText]}>{t("lab.dashboard.reportBillHistory")}</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                    style={s.second}
-                    onPress={() => router.push("/(lab)/catalog")}
-                >
+                <TouchableOpacity style={s.second} onPress={() => router.push("/(lab)/catalog")}>
                     <Ionicons name="flask" size={20} color="#0D9488" />
-                    <Text style={[s.secondT, rtlText]}>
-                        {t("lab.dashboard.testCatalog")}
-                    </Text>
+                    <Text style={[s.secondT, rtlText]}>{t("lab.dashboard.testCatalog")}</Text>
                 </TouchableOpacity>
             </View>
 
@@ -335,6 +321,8 @@ const s = StyleSheet.create({
         fontSize: 10,
         fontWeight: "800",
     },
+    quickGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 12 },
+    second: { flexGrow: 1, flexBasis: "45%", backgroundColor: "#fff", borderRadius: 14, padding: 14, flexDirection: "row", alignItems: "center", gap: 8, elevation: 2 },
     sub: { color: "#64748B", marginTop: 3 },
     stats: { flexDirection: "row", gap: 10, marginTop: 20 },
     stat: { flex: 1, backgroundColor: "#fff", borderRadius: 16, paddingVertical: 16, alignItems: "center", elevation: 2 },
@@ -342,7 +330,6 @@ const s = StyleSheet.create({
     statL: { color: "#64748B", fontSize: 11, marginTop: 3 },
     primary: { backgroundColor: "#0D9488", borderRadius: 16, padding: 18, flexDirection: "row", alignItems: "center", gap: 12, marginTop: 18 },
     primaryT: { color: "#fff", fontSize: 17, fontWeight: "700" },
-    second: { flex: 1, backgroundColor: "#fff", borderRadius: 14, padding: 14, flexDirection: "row", alignItems: "center", gap: 8, elevation: 2 },
     secondT: { fontWeight: "700", color: "#0F172A" },
     searchBox: { marginTop: 16, backgroundColor: "#fff", borderRadius: 14, height: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, elevation: 2 },
     chip: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: "#fff", borderWidth: 1, borderColor: "#E2E8F0" },

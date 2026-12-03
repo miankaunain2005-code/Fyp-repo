@@ -1,4 +1,4 @@
-import { appText } from "./appLanguage";
+import { appTranslate } from "./appLanguage";
 import { findMedicineInInventory, InventoryMedicine } from "./medicineMatch";
 
 export type ParsedMedicine = {
@@ -194,34 +194,15 @@ export function parseVoice(raw: string, inventory: InventoryMedicine[]): ParsedV
         });
     }
     const getVoiceIssueLabel = (issue: string) => {
-        const labels: Record<string, [string, string]> = {
-            "Dawai ka naam nahi mila": [
-                "Medicine name not found",
-                "دوا کا نام نہیں ملا",
-            ],
-            "Inventory mein nahi (phir bhi likh sakte hain)": [
-                "Not in inventory (you can still add it)",
-                "انوینٹری میں موجود نہیں (آپ پھر بھی اسے شامل کر سکتے ہیں)",
-            ],
-            "Out of stock (pharmacy alternative degi)": [
-                "Out of stock (pharmacy will suggest an alternative)",
-                "اسٹاک میں موجود نہیں (فارمیسی متبادل تجویز کرے گی)",
-            ],
-            "Din nahi mile": [
-                "Duration not found",
-                "دوا کے دن درج نہیں کیے گئے",
-            ],
-            "Timing nahi mili": [
-                "Medicine timing not found",
-                "دوا کا وقت درج نہیں کیا گیا",
-            ],
+        const labels: Record<string, string> = {
+            "Medicine name not found": appTranslate("voiceParser.medicineNotFound"),
+            "Not in inventory (you can still add it)": appTranslate("voiceParser.notInInventory"),
+            "Out of stock (pharmacy will suggest an alternative)": appTranslate("voiceParser.outOfStock"),
+            "Duration not found": appTranslate("voiceParser.durationNotFound"),
+            "Medicine timing not found": appTranslate("voiceParser.timingNotFound"),
         };
 
-        const value = labels[issue];
-
-        return value
-            ? appText(value[0], value[1])
-            : issue;
+        return labels[issue] || issue;
     };
 
     const medicines = chunkMedicines(sec.medicines)

@@ -1,13 +1,25 @@
+
 import { useLanguage } from "@/src/context/LanguageContext";
 import { useTranslation } from "@/src/hooks/useTranslation";
 import { useVoiceDictation } from "@/src/hooks/useVoiceDictation";
 import { InventoryMedicine } from "@/src/utils/medicineMatch";
 import { correctText } from "@/src/utils/voiceCorrect";
-import { ParsedMedicine, ParsedVoice, parseVoice } from "@/src/utils/voiceParser";
+import {
+    ParsedMedicine,
+    ParsedVoice,
+    parseVoice,
+} from "@/src/utils/voiceParser";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
 import {
-    Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
+    Alert,
+    Modal,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from "react-native";
 
 type Props = {
@@ -18,8 +30,19 @@ type Props = {
 };
 
 const KEYWORDS = [
-    "symptoms", "diagnosis", "medicines", "notes", "morning", "afternoon", "night",
-    "after meal", "before meal", "twice a day", "three times a day", "days", "next",
+    "symptoms",
+    "diagnosis",
+    "medicines",
+    "notes",
+    "morning",
+    "afternoon",
+    "night",
+    "after meal",
+    "before meal",
+    "twice a day",
+    "three times a day",
+    "days",
+    "next",
 ];
 
 const suggestFor = (name: string, inventory: InventoryMedicine[]) => {
@@ -53,12 +76,21 @@ export default function VoicePrescriptionModal({
     const [meds, setMeds] = useState<ParsedMedicine[]>([]);
 
     const rtl = isUrdu
-        ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+        ? {
+            writingDirection: "rtl" as const,
+            textAlign: "right" as const,
+        }
         : {};
+
+    const rowDirection = isUrdu
+        ? ("row-reverse" as const)
+        : ("row" as const);
 
     const hints = useMemo(
         () => [
-            ...inventory.map((m: any) => String(m.name || "")).filter(Boolean),
+            ...inventory
+                .map((m: any) => String(m.name || ""))
+                .filter(Boolean),
             ...KEYWORDS,
         ],
         [inventory],
@@ -154,8 +186,21 @@ export default function VoicePrescriptionModal({
             onRequestClose={close}
         >
             <View style={s.screen}>
-                <View style={s.header}>
-                    <TouchableOpacity style={s.closeBtn} onPress={close}>
+                <View
+                    style={[
+                        s.header,
+                        { flexDirection: rowDirection },
+                    ]}
+                >
+                    <TouchableOpacity
+                        style={[
+                            s.closeBtn,
+                            isUrdu
+                                ? { marginRight: 0, marginLeft: 12 }
+                                : { marginRight: 12, marginLeft: 0 },
+                        ]}
+                        onPress={close}
+                    >
                         <Ionicons name="close" size={22} color="#334155" />
                     </TouchableOpacity>
 
@@ -163,6 +208,7 @@ export default function VoicePrescriptionModal({
                         <Text style={[s.title, rtl]}>
                             🎙 {t("voicePrescription.title")}
                         </Text>
+
                         <Text style={[s.sub, rtl]}>
                             {step === "record"
                                 ? t("voicePrescription.recordSubtitle")
@@ -176,7 +222,12 @@ export default function VoicePrescriptionModal({
                         contentContainerStyle={{ padding: 18 }}
                         keyboardShouldPersistTaps="handled"
                     >
-                        <View style={s.langRow}>
+                        <View
+                            style={[
+                                s.langRow,
+                                { flexDirection: rowDirection },
+                            ]}
+                        >
                             {[
                                 ["en-US", "English"],
                                 ["en-IN", "English (India)"],
@@ -203,7 +254,15 @@ export default function VoicePrescriptionModal({
                         </View>
 
                         <View style={s.tip}>
-                            <Text style={[{ fontWeight: "800", color: "#1E40AF" }, rtl]}>
+                            <Text
+                                style={[
+                                    {
+                                        fontWeight: "800",
+                                        color: "#1E40AF",
+                                    },
+                                    rtl,
+                                ]}
+                            >
                                 {t("voicePrescription.speakExample")}
                             </Text>
 
@@ -211,7 +270,13 @@ export default function VoicePrescriptionModal({
                                 {t("voicePrescription.exampleText")}
                             </Text>
 
-                            <Text style={[s.tipT, { marginTop: 6 }, rtl]}>
+                            <Text
+                                style={[
+                                    s.tipT,
+                                    { marginTop: 6 },
+                                    rtl,
+                                ]}
+                            >
                                 {t("voicePrescription.pauseHint")}
                             </Text>
                         </View>
@@ -219,7 +284,9 @@ export default function VoicePrescriptionModal({
                         <TouchableOpacity
                             style={[
                                 s.mic,
-                                v.listening && { backgroundColor: "#DC2626" },
+                                v.listening && {
+                                    backgroundColor: "#DC2626",
+                                },
                             ]}
                             onPress={v.listening ? v.stop : v.start}
                         >
@@ -228,6 +295,7 @@ export default function VoicePrescriptionModal({
                                 size={30}
                                 color="#fff"
                             />
+
                             <Text style={s.micT}>
                                 {v.listening
                                     ? t("voicePrescription.listening")
@@ -236,7 +304,9 @@ export default function VoicePrescriptionModal({
                         </TouchableOpacity>
 
                         {!!v.error && (
-                            <Text style={[s.err, rtl]}>{v.error}</Text>
+                            <Text style={[s.err, rtl]}>
+                                {v.error}
+                            </Text>
                         )}
 
                         <Text style={[s.label, rtl]}>
@@ -248,11 +318,20 @@ export default function VoicePrescriptionModal({
                             onChangeText={v.edit}
                             editable={!v.listening}
                             multiline
-                            placeholder={t("voicePrescription.speechPlaceholder")}
-                            style={[s.box, { minHeight: 140 }, rtl]}
+                            placeholder={t(
+                                "voicePrescription.speechPlaceholder",
+                            )}
+                            style={[
+                                s.box,
+                                { minHeight: 140 },
+                                rtl,
+                            ]}
                         />
 
-                        <TouchableOpacity style={s.primary} onPress={process}>
+                        <TouchableOpacity
+                            style={s.primary}
+                            onPress={process}
+                        >
                             <Text style={s.primaryT}>
                                 {t("voicePrescription.process")}
                             </Text>
@@ -266,6 +345,7 @@ export default function VoicePrescriptionModal({
                         <Text style={[s.label, rtl]}>
                             {t("voicePrescription.textLabelSymptoms")}
                         </Text>
+
                         <TextInput
                             value={symptoms}
                             onChangeText={setSymptoms}
@@ -276,6 +356,7 @@ export default function VoicePrescriptionModal({
                         <Text style={[s.label, rtl]}>
                             {t("voicePrescription.diagnosis")}
                         </Text>
+
                         <TextInput
                             value={diagnosis}
                             onChangeText={setDiagnosis}
@@ -286,6 +367,7 @@ export default function VoicePrescriptionModal({
                         <Text style={[s.label, rtl]}>
                             {t("voicePrescription.clinicalNotes")}
                         </Text>
+
                         <TextInput
                             value={notes}
                             onChangeText={setNotes}
@@ -310,7 +392,12 @@ export default function VoicePrescriptionModal({
 
                             return (
                                 <View key={i} style={s.card}>
-                                    <View style={{ flexDirection: "row", alignItems: "center" }}>
+                                    <View
+                                        style={{
+                                            flexDirection: rowDirection,
+                                            alignItems: "center",
+                                        }}
+                                    >
                                         <TextInput
                                             value={m.medicineName}
                                             onChangeText={(value) =>
@@ -319,21 +406,30 @@ export default function VoicePrescriptionModal({
                                                     matched: false,
                                                 })
                                             }
-                                            placeholder={t("voicePrescription.medicineNamePlaceholder")}
+                                            placeholder={t(
+                                                "voicePrescription.medicineNamePlaceholder",
+                                            )}
                                             style={[
                                                 s.in,
-                                                { flex: 1, fontWeight: "800" },
-                                                rtl,
+                                                {
+                                                    flex: 1,
+                                                    fontWeight: "800",
+                                                },
                                             ]}
                                         />
 
                                         <TouchableOpacity
                                             onPress={() =>
                                                 setMeds((p) =>
-                                                    p.filter((_, j) => j !== i),
+                                                    p.filter(
+                                                        (_, j) => j !== i,
+                                                    ),
                                                 )
                                             }
-                                            style={{ marginLeft: 10 }}
+                                            style={{
+                                                marginLeft: isUrdu ? 0 : 10,
+                                                marginRight: isUrdu ? 10 : 0,
+                                            }}
                                         >
                                             <Ionicons
                                                 name="trash-outline"
@@ -346,12 +442,14 @@ export default function VoicePrescriptionModal({
                                     {sugg.length > 0 && (
                                         <View style={{ marginTop: 8 }}>
                                             <Text style={[s.hint, rtl]}>
-                                                {t("voicePrescription.suggestionTitle")}
+                                                {t(
+                                                    "voicePrescription.suggestionTitle",
+                                                )}
                                             </Text>
 
                                             <View
                                                 style={{
-                                                    flexDirection: "row",
+                                                    flexDirection: rowDirection,
                                                     flexWrap: "wrap",
                                                     gap: 6,
                                                     marginTop: 6,
@@ -376,7 +474,9 @@ export default function VoicePrescriptionModal({
 
                                     {m.matched && (m.stock ?? 0) > 0 && (
                                         <Text style={[s.ok, rtl]}>
-                                            {t("voicePrescription.inInventory").replace(
+                                            {t(
+                                                "voicePrescription.inInventory",
+                                            ).replace(
                                                 "{stock}",
                                                 String(m.stock),
                                             )}
@@ -389,51 +489,98 @@ export default function VoicePrescriptionModal({
                                         </Text>
                                     ))}
 
-                                    <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+                                    <View
+                                        style={{
+                                            flexDirection: rowDirection,
+                                            gap: 8,
+                                            marginTop: 8,
+                                        }}
+                                    >
                                         <TextInput
                                             value={m.dosage}
                                             onChangeText={(value) =>
-                                                editMed(i, { dosage: value })
+                                                editMed(i, {
+                                                    dosage: value,
+                                                })
                                             }
-                                            placeholder={t("voicePrescription.dosePlaceholder")}
-                                            style={[s.in, { flex: 1 }, rtl]}
+                                            placeholder={t(
+                                                "voicePrescription.dosePlaceholder",
+                                            )}
+                                            style={[s.in, { flex: 1 }]}
                                         />
 
                                         <TextInput
                                             value={m.quantity}
                                             onChangeText={(value) =>
-                                                editMed(i, { quantity: value })
+                                                editMed(i, {
+                                                    quantity: value,
+                                                })
                                             }
-                                            placeholder={t("voicePrescription.quantityPlaceholder")}
-                                            style={[s.in, { flex: 1 }, rtl]}
+                                            placeholder={t(
+                                                "voicePrescription.quantityPlaceholder",
+                                            )}
+                                            style={[s.in, { flex: 1 }]}
                                         />
                                     </View>
 
-                                    <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+                                    <View
+                                        style={{
+                                            flexDirection: rowDirection,
+                                            gap: 8,
+                                            marginTop: 8,
+                                        }}
+                                    >
                                         <TextInput
                                             value={m.duration}
                                             onChangeText={(value) =>
-                                                editMed(i, { duration: value })
+                                                editMed(i, {
+                                                    duration: value,
+                                                })
                                             }
-                                            placeholder={t("voicePrescription.durationPlaceholder")}
-                                            style={[s.in, { flex: 1 }, rtl]}
+                                            placeholder={t(
+                                                "voicePrescription.durationPlaceholder",
+                                            )}
+                                            style={[s.in, { flex: 1 }]}
                                         />
 
                                         <TextInput
                                             value={m.instructions}
                                             onChangeText={(value) =>
-                                                editMed(i, { instructions: value })
+                                                editMed(i, {
+                                                    instructions: value,
+                                                })
                                             }
-                                            placeholder={t("voicePrescription.instructionsPlaceholder")}
-                                            style={[s.in, { flex: 1 }, rtl]}
+                                            placeholder={t(
+                                                "voicePrescription.instructionsPlaceholder",
+                                            )}
+                                            style={[
+                                                s.in,
+                                                { flex: 1 },
+                                                rtl,
+                                            ]}
                                         />
                                     </View>
 
-                                    <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                                    <View
+                                        style={{
+                                            flexDirection: rowDirection,
+                                            gap: 8,
+                                            marginTop: 10,
+                                        }}
+                                    >
                                         {([
-                                            ["morning", t("voicePrescription.morning")],
-                                            ["afternoon", t("voicePrescription.afternoon")],
-                                            ["night", t("voicePrescription.night")],
+                                            [
+                                                "morning",
+                                                t("voicePrescription.morning"),
+                                            ],
+                                            [
+                                                "afternoon",
+                                                t("voicePrescription.afternoon"),
+                                            ],
+                                            [
+                                                "night",
+                                                t("voicePrescription.night"),
+                                            ],
                                         ] as const).map(([key, label]) => (
                                             <TouchableOpacity
                                                 key={key}
@@ -450,7 +597,9 @@ export default function VoicePrescriptionModal({
                                                 <Text
                                                     style={[
                                                         s.tmT,
-                                                        m[key] && { color: "#fff" },
+                                                        m[key] && {
+                                                            color: "#fff",
+                                                        },
                                                     ]}
                                                 >
                                                     {label}
@@ -462,7 +611,10 @@ export default function VoicePrescriptionModal({
                             );
                         })}
 
-                        <TouchableOpacity style={s.primary} onPress={confirm}>
+                        <TouchableOpacity
+                            style={s.primary}
+                            onPress={confirm}
+                        >
                             <Text style={s.primaryT}>
                                 {t("voicePrescription.confirm")}
                             </Text>
@@ -470,9 +622,17 @@ export default function VoicePrescriptionModal({
 
                         <TouchableOpacity
                             onPress={() => setStep("record")}
-                            style={{ alignItems: "center", padding: 14 }}
+                            style={{
+                                alignItems: "center",
+                                padding: 14,
+                            }}
                         >
-                            <Text style={{ color: "#64748B", fontWeight: "700" }}>
+                            <Text
+                                style={{
+                                    color: "#64748B",
+                                    fontWeight: "700",
+                                }}
+                            >
                                 {t("voicePrescription.back")}
                             </Text>
                         </TouchableOpacity>
@@ -484,33 +644,178 @@ export default function VoicePrescriptionModal({
 }
 
 const s = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: "#F8FAFC" },
-    header: { flexDirection: "row", alignItems: "center", backgroundColor: "#fff", paddingTop: 48, paddingBottom: 14, paddingHorizontal: 18, borderBottomWidth: 1, borderBottomColor: "#E2E8F0" },
-    closeBtn: { width: 40, height: 40, borderRadius: 12, backgroundColor: "#F1F5F9", justifyContent: "center", alignItems: "center", marginRight: 12 },
-    title: { fontSize: 19, fontWeight: "800", color: "#0F172A" },
-    sub: { color: "#64748B", fontSize: 12, marginTop: 3 },
-    langRow: { flexDirection: "row", gap: 8 },
-    langBtn: { flex: 1, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: "#CBD5E1", alignItems: "center", backgroundColor: "#fff" },
-    langOn: { backgroundColor: "#2563EB", borderColor: "#2563EB" },
-    langT: { fontWeight: "700", color: "#334155", fontSize: 13 },
-    tip: { backgroundColor: "#EFF6FF", borderRadius: 12, padding: 12, marginTop: 14 },
-    tipT: { color: "#334155", marginTop: 6, lineHeight: 20, fontSize: 13 },
-    mic: { backgroundColor: "#2563EB", borderRadius: 16, paddingVertical: 18, alignItems: "center", marginTop: 16 },
-    micT: { color: "#fff", fontWeight: "800", marginTop: 6 },
-    err: { color: "#DC2626", marginTop: 10, fontSize: 12 },
-    label: { color: "#334155", fontWeight: "800", marginTop: 16, marginBottom: 6 },
-    box: { backgroundColor: "#fff", borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 12, padding: 12, minHeight: 70, textAlignVertical: "top" },
-    primary: { backgroundColor: "#16A34A", borderRadius: 12, height: 52, justifyContent: "center", alignItems: "center", marginTop: 20 },
-    primaryT: { color: "#fff", fontWeight: "800", fontSize: 15 },
-    mut: { color: "#94A3B8" },
-    card: { backgroundColor: "#fff", borderRadius: 14, padding: 12, marginTop: 10, borderWidth: 1, borderColor: "#E2E8F0" },
-    in: { borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 9, backgroundColor: "#fff" },
-    ok: { color: "#16A34A", fontSize: 12, marginTop: 6, fontWeight: "700" },
-    warn: { color: "#B45309", fontSize: 12, marginTop: 4 },
-    hint: { color: "#64748B", fontSize: 12 },
-    chip: { backgroundColor: "#DBEAFE", borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
-    chipT: { color: "#1E40AF", fontWeight: "700", fontSize: 12 },
-    tm: { flex: 1, paddingVertical: 9, borderRadius: 10, borderWidth: 1, borderColor: "#CBD5E1", alignItems: "center" },
-    tmOn: { backgroundColor: "#2563EB", borderColor: "#2563EB" },
-    tmT: { fontSize: 12, fontWeight: "700", color: "#334155" },
+    screen: {
+        flex: 1,
+        backgroundColor: "#F8FAFC",
+    },
+    header: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "#fff",
+        paddingTop: 48,
+        paddingBottom: 14,
+        paddingHorizontal: 18,
+        borderBottomWidth: 1,
+        borderBottomColor: "#E2E8F0",
+    },
+    closeBtn: {
+        width: 40,
+        height: 40,
+        borderRadius: 12,
+        backgroundColor: "#F1F5F9",
+        justifyContent: "center",
+        alignItems: "center",
+        marginRight: 12,
+    },
+    title: {
+        fontSize: 19,
+        fontWeight: "800",
+        color: "#0F172A",
+    },
+    sub: {
+        color: "#64748B",
+        fontSize: 12,
+        marginTop: 3,
+    },
+    langRow: {
+        flexDirection: "row",
+        gap: 8,
+    },
+    langBtn: {
+        flex: 1,
+        padding: 10,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+        alignItems: "center",
+        backgroundColor: "#fff",
+    },
+    langOn: {
+        backgroundColor: "#2563EB",
+        borderColor: "#2563EB",
+    },
+    langT: {
+        fontWeight: "700",
+        color: "#334155",
+        fontSize: 13,
+    },
+    tip: {
+        backgroundColor: "#EFF6FF",
+        borderRadius: 12,
+        padding: 12,
+        marginTop: 14,
+    },
+    tipT: {
+        color: "#334155",
+        marginTop: 6,
+        lineHeight: 20,
+        fontSize: 13,
+    },
+    mic: {
+        backgroundColor: "#2563EB",
+        borderRadius: 16,
+        paddingVertical: 18,
+        alignItems: "center",
+        marginTop: 16,
+    },
+    micT: {
+        color: "#fff",
+        fontWeight: "800",
+        marginTop: 6,
+    },
+    err: {
+        color: "#DC2626",
+        marginTop: 10,
+        fontSize: 12,
+    },
+    label: {
+        color: "#334155",
+        fontWeight: "800",
+        marginTop: 16,
+        marginBottom: 6,
+    },
+    box: {
+        backgroundColor: "#fff",
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+        borderRadius: 12,
+        padding: 12,
+        minHeight: 70,
+        textAlignVertical: "top",
+    },
+    primary: {
+        backgroundColor: "#16A34A",
+        borderRadius: 12,
+        height: 52,
+        justifyContent: "center",
+        alignItems: "center",
+        marginTop: 20,
+    },
+    primaryT: {
+        color: "#fff",
+        fontWeight: "800",
+        fontSize: 15,
+    },
+    mut: {
+        color: "#94A3B8",
+    },
+    card: {
+        backgroundColor: "#fff",
+        borderRadius: 14,
+        padding: 12,
+        marginTop: 10,
+        borderWidth: 1,
+        borderColor: "#E2E8F0",
+    },
+    in: {
+        borderWidth: 1,
+        borderColor: "#E2E8F0",
+        borderRadius: 10,
+        paddingHorizontal: 10,
+        paddingVertical: 9,
+        backgroundColor: "#fff",
+    },
+    ok: {
+        color: "#16A34A",
+        fontSize: 12,
+        marginTop: 6,
+        fontWeight: "700",
+    },
+    warn: {
+        color: "#B45309",
+        fontSize: 12,
+        marginTop: 4,
+    },
+    hint: {
+        color: "#64748B",
+        fontSize: 12,
+    },
+    chip: {
+        backgroundColor: "#DBEAFE",
+        borderRadius: 16,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+    },
+    chipT: {
+        color: "#1E40AF",
+        fontWeight: "700",
+        fontSize: 12,
+    },
+    tm: {
+        flex: 1,
+        paddingVertical: 9,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+        alignItems: "center",
+    },
+    tmOn: {
+        backgroundColor: "#2563EB",
+        borderColor: "#2563EB",
+    },
+    tmT: {
+        fontSize: 12,
+        fontWeight: "700",
+        color: "#334155",
+    },
 });

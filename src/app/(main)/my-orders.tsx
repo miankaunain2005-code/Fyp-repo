@@ -77,6 +77,7 @@ export default function MyOrders() {
         "Dispensed",
         "Delivered",
         "Cancelled",
+        "Awaiting Patient"
     ];
 
     const getStatusLabel = (status: string) => {
@@ -95,7 +96,8 @@ export default function MyOrders() {
 
             case "cancelled":
                 return t("myOrders.status.cancelled");
-
+            case "awaiting patient":
+                return t("myOrders.status.awaitingPatient");
             default:
                 return status;
         }

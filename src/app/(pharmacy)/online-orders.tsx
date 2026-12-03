@@ -103,6 +103,8 @@ export default function OnlineOrders() {
         return { backgroundColor: "#FEE2E2", color: "#DC2626" };
       default:
         return { backgroundColor: "#E2E8F0", color: "#475569" };
+      case "Awaiting Patient":
+        return { backgroundColor: "#FFEDD5", color: "#C2410C" };
     }
   };
 
@@ -113,6 +115,7 @@ export default function OnlineOrders() {
       Dispensed: "pharmacy.onlineOrders.status.dispensed",
       Delivered: "pharmacy.onlineOrders.status.delivered",
       Cancelled: "pharmacy.onlineOrders.status.cancelled",
+      "Awaiting Patient": "pharmacy.onlineOrders.status.awaitingPatient",
     };
 
     const key = statusKeys[status];

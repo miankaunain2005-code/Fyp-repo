@@ -339,10 +339,9 @@ export default function LabOrderDetail() {
             });
 
             const msg = {
-                title: t("lab.orderDetail.reportReady"),
-                body: isUrdu
-                    ? `${order.orderNo} کی رپورٹ تیار ہے۔`
-                    : `${order.orderNo} report is ready.`,
+                titleKey: "lab.orderDetail.reportReady" as const,
+                bodyKey: "lab.orderDetail.notifReportBody" as const,
+                params: { order: String(order.orderNo || "") },
                 refType: "labOrder",
                 refId: order.id,
             };
@@ -998,3 +997,4 @@ const s = StyleSheet.create({
     paid: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, backgroundColor: "#FEF3C7" },
     pick: { flexDirection: "row", padding: 14, borderBottomWidth: 1, borderBottomColor: "#F1F5F9" },
 });
+

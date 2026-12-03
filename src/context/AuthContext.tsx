@@ -6,10 +6,10 @@ import { deleteField, doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDo
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { auth, db } from "../config/firebaseConfig";
+import { appTranslate } from "../utils/appLanguage";
 import { normalizeDigits } from "../utils/inputFormatters";
 import { createPatient, generatePatientId, linkPatientToUser } from "../utils/patientService";
 import { storage } from "../utils/storage";
-
 type Role = "patient" | "doctor" | "pharmacy" | "reception" | "admin" | "lab" | null;
 
 type AuthContextType = {
@@ -48,7 +48,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setProfile(null);
     setEmailPromptSkipped(false);
     if (showAlert) {
-      Alert.alert("Account Band", "Aap ka account admin ne band kar diya hai. Admin se rabta karein.");
+      Alert.alert(
+        appTranslate("auth.accountDisabled"),
+        appTranslate("auth.accountDisabledMessage")
+      );
     }
   };
 
@@ -147,7 +150,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
       if (d?.active === false || d?.deleted === true) {
         await signOut(auth);
-        throw new Error("Aap ka account band kar diya gaya hai. Admin se rabta karein.");
+        throw new Error(appTranslate("auth.accountDisabledError"));
       }
 
       setRole((d?.role as Role) ?? null);

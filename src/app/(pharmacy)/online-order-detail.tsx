@@ -13,6 +13,12 @@ import {
   markOrderDelivered,
   orderPayLabel,
 } from "@/src/utils/orderPayment";
+import {
+  orderShortId,
+  pharmacistCancelOrder,
+  sendSubstitutions,
+} from "@/src/utils/orderSubstitution";
+import { callNumber } from "@/src/utils/pharmacyInfo";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import {
@@ -20,6 +26,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   Timestamp,
   writeBatch,
 } from "firebase/firestore";
@@ -34,7 +41,6 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-
 export default function OnlineOrderDetail() {
   const { t } = useTranslation();
   const { isUrdu } = useLanguage();
@@ -61,11 +67,104 @@ export default function OnlineOrderDetail() {
   const [medicines, setMedicines] = useState<any[]>([]);
   const [cart, setCart] = useState<any[]>([]);
   const [search, setSearch] = useState("");
+  const [picks, setPicks] = useState<Record<string, any>>({});
+  const [skipped, setSkipped] = useState<Record<string, boolean>>({});
+  const prefillKey = useRef("");
+  // Pharmacist ka patient ke liye note
+  const [replyNote, setReplyNote] = useState("");
+  // Jab note chip se bana ho aur edit na hua ho, uski translation key
+  const [replyKey, setReplyKey] = useState("");
+  const notePrefilled = useRef(false);
 
+  const normSalt = (v: any) =>
+    String(v || "").toLowerCase().trim().replace(/\s+/g, " ");
   useEffect(() => {
     loadData();
   }, [orderId]);
+  useEffect(() => {
+    if (!orderId) return;
 
+    return onSnapshot(doc(db, "orders", orderId), (snap) => {
+      if (snap.exists()) setOrder({ id: snap.id, ...(snap.data() as any) });
+    });
+  }, [orderId]);
+
+  const itemInfo = (item: any) => {
+    const inv = medicines.find(
+      (m) =>
+        m.id === item.medicineId ||
+        m.name?.toLowerCase()?.trim() === item.name?.toLowerCase()?.trim(),
+    );
+    const qty = Number(item.qty) || 1;
+    const available = !!inv && Number(inv.stock) >= qty;
+    const salt = normSalt(item.salt || inv?.salt);
+
+    const alternates =
+      !available && salt
+        ? medicines.filter(
+          (m) =>
+            m.id !== inv?.id &&
+            normSalt(m.salt) === salt &&
+            Number(m.stock) >= qty,
+        )
+        : [];
+
+    return { inv, qty, available, alternates };
+  };
+
+  // Cart khud bharti hai: available dawaiyan + patient ke approve kiye alternates
+  useEffect(() => {
+    if (!order || medicines.length === 0) return;
+    if (order.status !== "Placed" && order.status !== "Processing") return;
+
+    const key = order.substitutions?.length ? "subs" : "plain";
+    if (prefillKey.current === key) return;
+    prefillKey.current = key;
+
+    const next: any[] = [];
+
+    (order.items || []).forEach((it: any, i: number) => {
+      const sub = (order.substitutions || []).find((s: any) => s.itemIndex === i);
+
+      if (sub) {
+        if (sub.status !== "approved") return;
+
+        const m = medicines.find((x) => x.id === sub.medicineId);
+        if (m && Number(m.stock) >= Number(sub.qty)) {
+          next.push({
+            medicineId: m.id,
+            name: m.name || "",
+            salt: m.salt || "",
+            strength: m.strength || "",
+            price: Number(m.price) || 0,
+            qty: Number(sub.qty),
+            stock: Number(m.stock),
+            replaced: true,
+            originalName: sub.originalName,
+          });
+        }
+        return;
+      }
+
+      const info = itemInfo(it);
+      if (info.available && info.inv) {
+        next.push({
+          medicineId: info.inv.id,
+          name: info.inv.name || "",
+          salt: info.inv.salt || "",
+          strength: info.inv.strength || "",
+          price: Number(info.inv.price) || 0,
+          qty: info.qty,
+          stock: Number(info.inv.stock),
+          // Patient ne cart se khud alternate chuna tha to bill mein "Replaced from" aaye
+          replaced: !!it.replacesName,
+          originalName: it.replacesName || "",
+        });
+      }
+    });
+
+    if (next.length) setCart(next);
+  }, [order, medicines]);
   const loadData = async () => {
     try {
       setLoading(true);
@@ -326,9 +425,24 @@ export default function OnlineOrderDetail() {
         t("pharmacy.onlineOrderDetail.orderAlreadyDispensed"),
       );
 
+
+      return;
+    }
+    if (order.status === "Awaiting Patient") {
+      Alert.alert(
+        t("pharmacy.onlineOrderDetail.orderError"),
+        t("substitution.cannotDispenseWhileWaiting"),
+      );
       return;
     }
 
+    if (order.status === "Cancelled") {
+      Alert.alert(
+        t("pharmacy.onlineOrderDetail.orderError"),
+        t("substitution.orderIsCancelled"),
+      );
+      return;
+    }
     if (!validateCart()) {
       return;
     }
@@ -352,6 +466,9 @@ export default function OnlineOrderDetail() {
         price: Number(item.price) || 0,
         qty: Number(item.qty),
         subtotal: (Number(item.price) || 0) * Number(item.qty),
+        replaced: !!item.replaced,
+        originalName: item.originalName || "",
+        selectedName: item.name || "",
       }));
 
       for (const item of cart) {
@@ -429,6 +546,9 @@ export default function OnlineOrderDetail() {
 
       batch.update(orderRef, {
         ...payPatch,
+        ...(replyNote.trim()
+          ? { pharmacyNote: replyNote.trim(), pharmacyNoteKey: replyKey }
+          : {}),
         status: "Dispensed",
         dispensedItems: finalItems,
         dispensedTotal: Number(total),
@@ -461,13 +581,71 @@ export default function OnlineOrderDetail() {
           infoNotif(
             {
               toUid: order.userId,
-              title: t("pharmacy.onlineOrderDetail.orderReadyNotification"),
-              body:
+              titleKey: "pharmacy.onlineOrderDetail.orderReadyNotification",
+              bodyKey:
                 order.paymentMethod === "online"
-                  ? t("pharmacy.onlineOrderDetail.onlinePaymentNotification")
-                  : t("pharmacy.onlineOrderDetail.cashPaymentNotification"),
+                  ? "pharmacy.onlineOrderDetail.onlinePaymentNotification"
+                  : "pharmacy.onlineOrderDetail.cashPaymentNotification",
               refType: "order",
               refId: order.id,
+            },
+            user?.uid || "",
+          ),
+        );
+      }
+
+      // Jo dawai order se hat gayi (na asli, na alternate), patient ko batayein
+      const removedNames = ((order as any).items || [])
+        .filter((it: any, i: number) => {
+          const approved = (order.substitutions || []).find(
+            (s: any) => s.itemIndex === i && s.status === "approved",
+          );
+          const original = String(it.replacesName || it.name || "").toLowerCase();
+
+          return !cart.some(
+            (c) =>
+              (it.medicineId && c.medicineId === it.medicineId) ||
+              (approved && c.medicineId === approved.medicineId) ||
+              String(c.originalName || "").toLowerCase() === original ||
+              String(c.name || "").toLowerCase() === original,
+          );
+        })
+        .map((it: any) => it.name || "");
+
+      if (order.userId && removedNames.length > 0) {
+        batch.set(
+          doc(collection(db, "notifications")),
+          infoNotif(
+            {
+              toUid: order.userId,
+              titleKey: "substitution.notifItemsRemovedTitle",
+              bodyKey: "substitution.notifItemsRemovedBody",
+              params: {
+                order: orderShortId(order.id),
+                items: removedNames.join(", "),
+              },
+              refType: "order",
+              refId: order.id,
+              cat: "general",
+            },
+            user?.uid || "",
+          ),
+        );
+      }
+
+      // Pharmacist ka note ho to patient ko alag se batayein (note order screen par dikhta hai)
+      if (order.userId && replyNote.trim()) {
+        batch.set(
+          doc(collection(db, "notifications")),
+          infoNotif(
+            {
+              toUid: order.userId,
+              titleKey: "substitution.notifNoteTitle",
+              bodyKey: "substitution.notifNoteBody",
+              params: { order: orderShortId(order.id) },
+              refType: "order",
+              refId: order.id,
+              cat: "general",
             },
             user?.uid || "",
           ),
@@ -545,7 +723,104 @@ export default function OnlineOrderDetail() {
       );
     }
   };
+  const hasLowStock = (order?.items || []).some((it: any) => !!it.lowStock);
 
+  // Kam quantity wale order par pehle se tayyar note, pharmacist badal sakta hai
+  useEffect(() => {
+    if (!order || notePrefilled.current) return;
+    if (order.status !== "Placed" && order.status !== "Processing") return;
+
+    notePrefilled.current = true;
+
+    if (hasLowStock && !replyNote) {
+      setReplyNote(t("pharmacy.onlineOrderDetail.noteQuick1"));
+      setReplyKey("pharmacy.onlineOrderDetail.noteQuick1");
+    }
+  }, [order]);
+
+  const canSuggest =
+    !!order &&
+    (order.status === "Placed" || order.status === "Processing") &&
+    !order.substitutions?.length;
+
+  const sendToPatient = () => {
+    const unavailable = (order.items || [])
+      .map((it: any, i: number) => ({ it, i, info: itemInfo(it) }))
+      .filter((x: any) => !x.info.available);
+
+    if (unavailable.some((x: any) => !picks[x.i] && !skipped[x.i])) {
+      Alert.alert(t("common.error"), t("substitution.sendNeedChoice"));
+      return;
+    }
+
+    const subs = unavailable
+      .filter((x: any) => picks[x.i])
+      .map((x: any) => ({
+        itemIndex: x.i,
+        originalName: x.it.name || "",
+        originalMedicineId: x.it.medicineId || "",
+        medicineId: picks[x.i].id,
+        name: picks[x.i].name || "",
+        salt: picks[x.i].salt || "",
+        strength: picks[x.i].strength || "",
+        price: Number(picks[x.i].price) || 0,
+        qty: x.info.qty,
+      }));
+
+    if (subs.length === 0) return;
+
+    const removed = unavailable
+      .filter((x: any) => skipped[x.i])
+      .map((x: any) => x.it.name || "");
+
+    Alert.alert(
+      t("substitution.sendConfirmTitle"),
+      t("substitution.sendConfirmBody", { count: subs.length }),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("substitution.sendToPatient"),
+          onPress: async () => {
+            try {
+              setSaving(true);
+              await sendSubstitutions(order, subs, removed, me, replyNote, replyKey);
+              setPicks({});
+              setSkipped({});
+              Alert.alert(t("substitution.sent"), t("substitution.sentBody"));
+            } catch (e) {
+              console.log(e);
+              Alert.alert(t("common.error"), t("substitution.failed"));
+            } finally {
+              setSaving(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const cancelNoReply = () => {
+    Alert.alert(
+      t("substitution.cancelConfirmTitle"),
+      t("substitution.cancelConfirmBody"),
+      [
+        { text: t("common.no"), style: "cancel" },
+        {
+          text: t("common.yes"),
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await pharmacistCancelOrder(order, me);
+              Alert.alert(t("substitution.cancelled"));
+            } catch (e) {
+              console.log(e);
+              Alert.alert(t("common.error"), t("substitution.failed"));
+            }
+          },
+        },
+      ],
+    );
+  };
   if (loading) {
     return (
       <View style={styles.center}>
@@ -600,6 +875,16 @@ export default function OnlineOrderDetail() {
         </Text>
       </View>
 
+      {!!order.patientNote && (
+        <View style={[styles.card, styles.waitCard]}>
+          <Text style={[styles.cardTitle, rtlText]}>
+            📝 {t("pharmacy.onlineOrderDetail.patientNote")}
+          </Text>
+
+          <Text style={[styles.info, rtlText]}>{order.patientNote}</Text>
+        </View>
+      )}
+
       <View style={styles.card}>
         <Text style={[styles.cardTitle, rtlText]}>
           📍 {t("pharmacy.onlineOrderDetail.deliveryAddress")}
@@ -610,8 +895,85 @@ export default function OnlineOrderDetail() {
             t("pharmacy.onlineOrderDetail.addressUnavailable")}
         </Text>
       </View>
+      {order.status === "Awaiting Patient" && (
+        <View style={[styles.card, styles.waitCard]}>
+          <Text style={[styles.cardTitle, rtlText]}>
+            ⏳ {t("substitution.awaitingTitle")}
+          </Text>
 
+          <Text style={[styles.subInfo, rtlText]}>
+            {t("substitution.awaitingBody")}
+          </Text>
+
+          {!!order.awaitingSince?.seconds && (
+            <Text style={[styles.subInfo, rtlText]}>
+              {t("substitution.sentOn")}:{" "}
+              {new Date(order.awaitingSince.seconds * 1000).toLocaleString()}
+            </Text>
+          )}
+
+          {(order.substitutions || []).map((s: any) => (
+            <Text key={s.itemIndex} style={[styles.subInfo, rtlText]}>
+              • {s.originalName} → {s.name} ({t(`substitution.${s.status}` as any)})
+            </Text>
+          ))}
+
+          <TouchableOpacity
+            style={styles.callPatientBtn}
+            onPress={() => callNumber(order.patientPhone)}
+          >
+            <Ionicons name="call" size={18} color="#fff" />
+            <Text style={styles.callPatientText}>{t("substitution.callPatient")}</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.cancelNoReplyBtn} onPress={cancelNoReply}>
+            <Text style={styles.cancelNoReplyText}>{t("substitution.cancelNoReply")}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {(order.status === "Placed" || order.status === "Processing") && (
+        <View style={styles.card}>
+          <Text style={[styles.cardTitle, rtlText]}>
+            ✉️ {t("pharmacy.onlineOrderDetail.noteForPatient")}
+          </Text>
+
+          <TextInput
+            style={[styles.replyInput, rtlText]}
+            placeholder={t("pharmacy.onlineOrderDetail.noteForPatientPlaceholder")}
+            placeholderTextColor="#94A3B8"
+            multiline
+            maxLength={300}
+            value={replyNote}
+            onChangeText={(text) => {
+              setReplyNote(text);
+              setReplyKey("");
+            }}
+          />
+
+          <View style={styles.chipRow}>
+            {(
+              [
+                "pharmacy.onlineOrderDetail.noteQuick1",
+                "pharmacy.onlineOrderDetail.noteQuick2",
+                "pharmacy.onlineOrderDetail.noteQuick3",
+              ] as const
+            ).map((k) => (
+              <TouchableOpacity
+                key={k}
+                style={styles.noteChip}
+                onPress={() => {
+                  setReplyNote(t(k));
+                  setReplyKey(k);
+                }}
+              >
+                <Text style={styles.noteChipText}>{t(k)}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      )}
       {!!order.billId && (
+
         <DocShareCard
           icon="receipt"
           title={t("pharmacy.onlineOrderDetail.pharmacyBill")}
@@ -740,58 +1102,169 @@ export default function OnlineOrderDetail() {
           </Text>
         ) : (
           order.items.map((item: any, index: number) => {
-            const inventoryMedicine = medicines.find(
-              (m) =>
-                m.id === item.medicineId ||
-                m.name?.toLowerCase()?.trim() ===
-                item.name?.toLowerCase()?.trim(),
+            const info = itemInfo(item);
+            const sub = (order.substitutions || []).find(
+              (s: any) => s.itemIndex === index,
             );
 
-            const available =
-              inventoryMedicine && Number(inventoryMedicine.stock) > 0;
-
             return (
-              <View
-                key={item.medicineId || index}
-                style={styles.requestedItem}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.medName}>{item.name}</Text>
+              <View key={item.medicineId || index}>
+                <View style={styles.requestedItem}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.medName}>{item.name}</Text>
 
-                  {!!item.salt && (
-                    <Text style={styles.medSalt}>{item.salt}</Text>
+                    {!!item.salt && <Text style={styles.medSalt}>{item.salt}</Text>}
+                    {!!item.strength && <Text style={styles.medSalt}>{item.strength}</Text>}
+
+                    <Text style={[styles.requestQty, rtlText]}>
+                      {t("pharmacy.onlineOrderDetail.requestedQuantity")}: {item.qty}
+                    </Text>
+
+                    {!!item.replacesName && (
+                      <Text style={[styles.requestQty, rtlText]}>
+                        {t("pharmacy.onlineOrderDetail.patientChose", {
+                          alternate: item.name,
+                          original: item.replacesName,
+                        })}
+                      </Text>
+                    )}
+
+                    {!!item.note && (
+                      <Text style={[styles.requestQty, rtlText]}>
+                        {t("pharmacy.onlineOrderDetail.itemNote", { note: item.note })}
+                      </Text>
+                    )}
+
+                    {!!item.lowStock && (
+                      <Text style={[styles.requestQty, rtlText]}>
+                        {t("pharmacy.onlineOrderDetail.partialQty", {
+                          qty: item.qty,
+                          required: item.requiredQty,
+                        })}
+                      </Text>
+                    )}
+
+                    {!!sub && (
+                      <Text style={[styles.requestQty, rtlText]}>
+                        → {sub.name} ({t(`substitution.${sub.status}` as any)})
+                      </Text>
+                    )}
+                  </View>
+
+                  {info.available ? (
+                    <TouchableOpacity
+                      style={styles.addRequestedBtn}
+                      onPress={() => addRequestedMedicine(item)}
+                    >
+                      <Ionicons name="add" size={18} color="#fff" />
+                      <Text style={styles.addRequestedText}>{t("common.add")}</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={styles.outBadge}>
+                      <Text style={styles.outText}>
+                        {t("pharmacy.onlineOrderDetail.outOfStockBadge")}
+                      </Text>
+                    </View>
                   )}
-
-                  {!!item.strength && (
-                    <Text style={styles.medSalt}>{item.strength}</Text>
-                  )}
-
-                  <Text style={[styles.requestQty, rtlText]}>
-                    {t("pharmacy.onlineOrderDetail.requestedQuantity")}:{" "}
-                    {item.qty}
-                  </Text>
                 </View>
 
-                {available ? (
-                  <TouchableOpacity
-                    style={styles.addRequestedBtn}
-                    onPress={() => addRequestedMedicine(item)}
-                  >
-                    <Ionicons name="add" size={18} color="#fff" />
-                    <Text style={styles.addRequestedText}>
-                      {t("common.add")}
+                {canSuggest && !info.available && (
+                  <View style={styles.optBox}>
+                    <Text style={[styles.optTitle, rtlText]}>
+                      {t("substitution.outOfStockSection")}
                     </Text>
-                  </TouchableOpacity>
-                ) : (
-                  <View style={styles.outBadge}>
-                    <Text style={styles.outText}>
-                      {t("pharmacy.onlineOrderDetail.outOfStockBadge")}
-                    </Text>
+
+                    {skipped[index] ? (
+                      <View style={styles.skipRow}>
+                        <Text style={[styles.subInfo, { flex: 1 }, rtlText]}>
+                          {t("substitution.skipped")}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => setSkipped((p) => ({ ...p, [index]: false }))}
+                        >
+                          <Text style={styles.undoText}>{t("substitution.undo")}</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <>
+                        <Text style={[styles.optLabel, rtlText]}>
+                          {t("substitution.suggestAlternate")}
+                        </Text>
+
+                        {info.alternates.length === 0 ? (
+                          <Text style={[styles.subInfo, rtlText]}>
+                            {t("substitution.noAlternate")}
+                          </Text>
+                        ) : (
+                          info.alternates.map((alt: any) => {
+                            const on = picks[index]?.id === alt.id;
+
+                            return (
+                              <TouchableOpacity
+                                key={alt.id}
+                                style={[styles.altRow, on && styles.altRowOn]}
+                                onPress={() =>
+                                  setPicks((p) => ({ ...p, [index]: on ? undefined : alt }))
+                                }
+                              >
+                                <Ionicons
+                                  name={on ? "radio-button-on" : "radio-button-off"}
+                                  size={20}
+                                  color="#0D9488"
+                                />
+                                <View style={{ flex: 1, marginLeft: 10 }}>
+                                  <Text style={styles.medName}>{alt.name}</Text>
+                                  <Text style={styles.medSalt}>
+                                    {alt.strength} • {t("pharmacy.onlineOrderDetail.stock")}: {alt.stock}
+                                  </Text>
+                                </View>
+                                <Text style={styles.priceText}>Rs {alt.price}</Text>
+                              </TouchableOpacity>
+                            );
+                          })
+                        )}
+
+                        <View style={styles.optActions}>
+                          <TouchableOpacity
+                            style={styles.optBtn}
+                            onPress={() => {
+                              setSkipped((p) => ({ ...p, [index]: true }));
+                              setPicks((p) => ({ ...p, [index]: undefined }));
+                            }}
+                          >
+                            <Text style={styles.optBtnText}>
+                              {t("substitution.proceedWithout")}
+                            </Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            style={styles.optBtn}
+                            onPress={() => callNumber(order.patientPhone)}
+                          >
+                            <Ionicons name="call" size={16} color="#0D9488" />
+                            <Text style={styles.optBtnText}>
+                              {t("substitution.callPatient")}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      </>
+                    )}
                   </View>
                 )}
               </View>
             );
           })
+        )}
+
+        {canSuggest && Object.values(picks).some(Boolean) && (
+          <TouchableOpacity
+            style={styles.sendBtn}
+            onPress={sendToPatient}
+            disabled={saving}
+          >
+            <Ionicons name="send" size={18} color="#fff" />
+            <Text style={styles.sendBtnText}>{t("substitution.sendToPatient")}</Text>
+          </TouchableOpacity>
         )}
       </View>
 
@@ -1058,6 +1531,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 12,
   },
+  chipRow: { marginTop: 10, gap: 8 },
+  noteChip: {
+    backgroundColor: "#CCFBF1",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  noteChipText: { color: "#0F766E", fontSize: 12, fontWeight: "600" },
+  replyInput: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginTop: 8,
+    color: "#0F172A",
+    backgroundColor: "#F8FAFC",
+  },
   searchInput: {
     flex: 1,
     marginLeft: 8,
@@ -1159,4 +1651,75 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     marginLeft: 8,
   },
+  waitCard: { borderWidth: 1.5, borderColor: "#FDBA74", backgroundColor: "#FFF7ED" },
+  optBox: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  optTitle: { fontWeight: "800", color: "#B45309", marginBottom: 8 },
+  optLabel: { fontWeight: "700", color: "#0F172A", marginBottom: 6 },
+  altRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#fff",
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: "#E2E8F0",
+    padding: 10,
+    marginBottom: 8,
+  },
+  altRowOn: { borderColor: "#0D9488", backgroundColor: "#F0FDFA" },
+  optActions: { flexDirection: "row", gap: 8, marginTop: 6 },
+  optBtn: {
+    flex: 1,
+    flexDirection: "row",
+    gap: 6,
+    justifyContent: "center",
+    alignItems: "center",
+    borderWidth: 1.5,
+    borderColor: "#0D9488",
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+  },
+  optBtnText: { color: "#0D9488", fontWeight: "800", fontSize: 12, textAlign: "center" },
+  skipRow: { flexDirection: "row", alignItems: "center" },
+  undoText: { color: "#0D9488", fontWeight: "800" },
+  sendBtn: {
+    marginTop: 14,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: "#EA580C",
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 8,
+  },
+  sendBtnText: { color: "#fff", fontWeight: "800" },
+  callPatientBtn: {
+    marginTop: 12,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: "#16A34A",
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 8,
+  },
+  callPatientText: { color: "#fff", fontWeight: "800" },
+  cancelNoReplyBtn: {
+    marginTop: 10,
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: "#DC2626",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  cancelNoReplyText: { color: "#DC2626", fontWeight: "800" },
 });
+

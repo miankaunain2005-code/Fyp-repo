@@ -5,6 +5,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { useLanguage } from "@/src/context/LanguageContext";
 import { useTranslation } from "@/src/hooks/useTranslation";
 import { findEmailForLogin } from "@/src/utils/firestoreService";
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React, { useState } from "react";
 import {
@@ -26,6 +27,7 @@ export default function LoginScreen() {
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordHidden, setPasswordHidden] = useState(true);
   const [loading, setLoading] = useState(false);
 
   const handleLogin = async () => {
@@ -59,11 +61,11 @@ export default function LoginScreen() {
   };
 
   return (
-
     <ImageBackground source={imagepath.background} style={styles.bg}>
       <View style={styles.header}>
         <LanguageSelector />
       </View>
+
       <View style={styles.overlay} />
 
       <Text style={styles.logo}>🤖 MediCare AI</Text>
@@ -71,6 +73,7 @@ export default function LoginScreen() {
       <Text style={styles.subtitle}>
         {t("auth.loginSubtitle")}
       </Text>
+
       <TextInput
         placeholder={t("auth.loginIdentifier")}
         placeholderTextColor="#fff"
@@ -87,22 +90,44 @@ export default function LoginScreen() {
         ]}
       />
 
-      <TextInput
-        placeholder={t("auth.password")}
-        placeholderTextColor="#fff"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-        returnKeyType="done"
-        onSubmitEditing={handleLogin}
-        style={[
-          styles.input,
-          {
-            writingDirection: textDirection,
-            textAlign: isUrdu ? "right" : "left",
-          },
-        ]}
-      />
+      {/* Password Input with Show / Hide */}
+      <View style={styles.passwordContainer}>
+        <TextInput
+          placeholder={t("auth.password")}
+          placeholderTextColor="#fff"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry={passwordHidden}
+          returnKeyType="done"
+          onSubmitEditing={handleLogin}
+          style={[
+            styles.input,
+            styles.passwordInput,
+            {
+              writingDirection: textDirection,
+              textAlign: isUrdu ? "right" : "left",
+              paddingRight: isUrdu ? 12 : 48,
+              paddingLeft: isUrdu ? 48 : 12,
+            },
+          ]}
+        />
+
+        <TouchableOpacity
+          style={[
+            styles.eyeButton,
+            isUrdu ? styles.eyeLeft : styles.eyeRight,
+          ]}
+          onPress={() => setPasswordHidden((prev) => !prev)}
+          activeOpacity={0.7}
+          hitSlop={10}
+        >
+          <Ionicons
+            name={passwordHidden ? "eye-off-outline" : "eye-outline"}
+            size={22}
+            color="#fff"
+          />
+        </TouchableOpacity>
+      </View>
 
       <TouchableOpacity
         style={styles.button}
@@ -143,25 +168,30 @@ const styles = StyleSheet.create({
     zIndex: 10,
     alignItems: "flex-end",
   },
+
   bg: {
     flex: 1,
     justifyContent: "center",
   },
+
   overlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(0,0,0,0.5)",
   },
+
   logo: {
     fontSize: 28,
     color: "white",
     fontWeight: "bold",
     textAlign: "center",
   },
+
   subtitle: {
     color: "#ddd",
     textAlign: "center",
     marginBottom: 20,
   },
+
   input: {
     backgroundColor: "rgba(255,255,255,0.15)",
     padding: 12,
@@ -170,6 +200,33 @@ const styles = StyleSheet.create({
     color: "white",
     marginHorizontal: 20,
   },
+
+  passwordContainer: {
+    position: "relative",
+    justifyContent: "center",
+    marginBottom: 10,
+  },
+
+  passwordInput: {
+    marginBottom: 0,
+  },
+
+  eyeButton: {
+    position: "absolute",
+    top: 0,
+    bottom: 10,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+
+  eyeRight: {
+    right: 22,
+  },
+
+  eyeLeft: {
+    left: 22,
+  },
+
   button: {
     backgroundColor: "#4CAF50",
     padding: 14,
@@ -177,11 +234,13 @@ const styles = StyleSheet.create({
     marginTop: 10,
     marginHorizontal: 20,
   },
+
   btnText: {
     textAlign: "center",
     color: "white",
     fontWeight: "bold",
   },
+
   link: {
     color: "#ccc",
     textAlign: "center",

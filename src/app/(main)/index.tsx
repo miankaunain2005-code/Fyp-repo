@@ -25,7 +25,7 @@ export default function HomeScreen() {
   const textDirection = isUrdu ? { writingDirection: "rtl" as const } : {};
 
   const [drawerVisible, setDrawerVisible] = useState(false);
-  const unread = useUnread({ role: "patient" });
+  const unread = useUnread({ uid: user?.uid });
 
   const userName =
     profile?.name ||
@@ -293,7 +293,7 @@ export default function HomeScreen() {
         onClose={() => setDrawerVisible(false)}
         name={userName}
         roleLabel={t("patientHome.patient")}
-        accentColor="#3B82F6"
+        accentColor="#0D9488"
         menuItems={[
           {
             icon: "person-circle-outline",
@@ -348,7 +348,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   topBar: {
-    marginTop: 60,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",

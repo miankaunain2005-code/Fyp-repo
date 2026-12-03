@@ -1,7 +1,13 @@
 
+import {
+    AppLanguage,
+    lookupTranslation,
+    TranslationKey,
+    TranslationParams,
+} from "@/src/i18n";
 import { storage } from "@/src/utils/storage";
 
-export type AppLanguage = "en" | "ur";
+export type { AppLanguage };
 
 export const getAppLanguage = (): AppLanguage => {
     return storage.getString("app_language") === "ur" ? "ur" : "en";
@@ -24,3 +30,13 @@ export const appTextWithValues = (
         template,
     );
 };
+
+export const appTranslate = (
+    key: TranslationKey,
+    params?: TranslationParams,
+): string => {
+    return lookupTranslation(getAppLanguage(), key, params);
+};
+
+export const appLocale = (): string =>
+    getAppLanguage() === "ur" ? "ur-PK" : "en-GB";

@@ -1,5 +1,5 @@
 import { db } from "@/src/config/firebaseConfig";
-import { appText } from "@/src/utils/appLanguage";
+import { appText, appTranslate } from "@/src/utils/appLanguage";
 import { doc, getDoc } from "firebase/firestore";
 import { Alert, Linking } from "react-native";
 
@@ -58,22 +58,21 @@ const safeOpen = async (url: string, failTitle: string, failMsg: string) => {
         Alert.alert(failTitle, failMsg);
     }
 };
-
 export const callNumber = (number?: string) => {
     const n = clean(number || "");
 
     if (!n) {
         Alert.alert(
-            appText("Not Available", "دستیاب نہیں"),
-            appText("Phone number is not available.", "فون نمبر دستیاب نہیں ہے۔"),
+            appTranslate("pharmacyInfo.notAvailable"),
+            appTranslate("pharmacyInfo.phoneNotAvailable"),
         );
         return;
     }
 
     safeOpen(
         `tel:${n}`,
-        appText("Cannot open dialer", "ڈائلر نہیں کھل سکا"),
-        appText(`Please dial manually: ${n}`, `براہِ کرم یہ نمبر خود ڈائل کریں: ${n}`),
+        appTranslate("pharmacyInfo.cannotOpenDialer"),
+        appTranslate("pharmacyInfo.dialManually").replace("{number}", n),
     );
 };
 
@@ -85,7 +84,7 @@ export const openWhatsApp = (number?: string) => {
     safeOpen(
         `https://wa.me/${n}`,
         "WhatsApp",
-        appText("WhatsApp could not be opened.", "واٹس ایپ نہیں کھل سکا۔"),
+        appTranslate("pharmacyInfo.whatsappCouldNotOpen"),
     );
 };
 
@@ -94,8 +93,8 @@ export const sendEmail = (email?: string) => {
 
     safeOpen(
         `mailto:${email}`,
-        appText("Email", "ای میل"),
-        appText(`Please email: ${email}`, `براہِ کرم اس ای میل پر رابطہ کریں: ${email}`),
+        appTranslate("pharmacyInfo.email"),
+        appTranslate("pharmacyInfo.emailManually").replace("{email}", email),
     );
 };
 
@@ -104,8 +103,8 @@ export const openMap = (address?: string) => {
 
     safeOpen(
         `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`,
-        appText("Map", "نقشہ"),
-        appText("Map could not be opened.", "نقشہ نہیں کھل سکا۔"),
+        appTranslate("pharmacyInfo.map"),
+        appTranslate("pharmacyInfo.mapCouldNotOpen"),
     );
 };
 
@@ -114,8 +113,8 @@ export const orderTotal = (o: any) =>
 
 export const orderTotalLabel = (o: any) =>
     o?.dispensedTotal != null
-        ? appText("Final Amount", "حتمی رقم")
-        : appText("Estimated Amount", "تخمینی رقم");
+        ? appTranslate("pharmacyInfo.finalAmount")
+        : appTranslate("pharmacyInfo.estimatedAmount");
 
 export const STATUS_STYLE: Record<
     string,
@@ -127,6 +126,7 @@ export const STATUS_STYLE: Record<
         icon: "time-outline",
         note: "Waiting for pharmacy confirmation.",
     },
+
     Processing: {
         bg: "#DBEAFE",
         fg: "#1E40AF",
@@ -151,6 +151,12 @@ export const STATUS_STYLE: Record<
         icon: "close-circle-outline",
         note: "Order was cancelled.",
     },
+    "Awaiting Patient": {
+        bg: "#FFEDD5",
+        fg: "#C2410C",
+        icon: "alert-circle-outline",
+        note: "Waiting for the patient's approval of an alternate medicine.",
+    },
 };
 
 export const orderStatusLabel = (status: string) => {
@@ -165,6 +171,8 @@ export const orderStatusLabel = (status: string) => {
             return appText("Delivered", "ڈیلیور ہو گیا");
         case "Cancelled":
             return appText("Cancelled", "منسوخ");
+        case "Awaiting Patient":
+            return appText("Awaiting Patient", "مریض کے جواب کا انتظار");
         default:
             return status;
     }

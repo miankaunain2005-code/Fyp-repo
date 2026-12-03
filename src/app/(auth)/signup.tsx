@@ -10,6 +10,7 @@ import {
   findMatchingPatientForSignup,
   verifyActivationCode,
 } from "@/src/utils/patientService";
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -33,12 +34,13 @@ export default function SignupScreen() {
 
   const { register } = useAuth();
   const busy = useRef(false);
-
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [confirmEmail, setConfirmEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordHidden, setPasswordHidden] = useState(true);
+  const [confirmPasswordHidden, setConfirmPasswordHidden] = useState(true);
   const [phone, setPhone] = useState("");
   const [DOB, setDOB] = useState("");
   const [gender, setGender] = useState("");
@@ -207,7 +209,6 @@ export default function SignupScreen() {
     <ImageBackground source={imagepath.background} style={styles.bg}>
       <View style={styles.overlay} />
       <LanguageSelector />
-
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
@@ -298,23 +299,56 @@ export default function SignupScreen() {
             style={[styles.input, { writingDirection: "ltr" }]}
           />
 
-          <TextInput
-            placeholder={t("auth.password")}
-            placeholderTextColor="#fff"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            style={[styles.input, { writingDirection: "ltr" }]}
-          />
 
-          <TextInput
-            placeholder={t("auth.confirmPassword")}
-            placeholderTextColor="#fff"
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-            secureTextEntry
-            style={[styles.input, { writingDirection: "ltr" }]}
-          />
+          {/* Password Field */}
+          <View style={styles.passwordContainer}>
+            <TextInput
+              placeholder={t("auth.password")}
+              placeholderTextColor="#fff"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry={passwordHidden}
+              style={[styles.input, styles.passwordInput, { writingDirection: "ltr" }]}
+            />
+
+            <TouchableOpacity
+              style={styles.eyeButton}
+              onPress={() => setPasswordHidden((prev) => !prev)}
+              activeOpacity={0.7}
+              hitSlop={10}
+            >
+              <Ionicons
+                name={passwordHidden ? "eye-off-outline" : "eye-outline"}
+                size={22}
+                color="#fff"
+              />
+            </TouchableOpacity>
+          </View>
+
+          {/* Confirm Password Field */}
+          <View style={styles.passwordContainer}>
+            <TextInput
+              placeholder={t("auth.confirmPassword")}
+              placeholderTextColor="#fff"
+              value={confirmPassword}
+              onChangeText={setConfirmPassword}
+              secureTextEntry={confirmPasswordHidden}
+              style={[styles.input, styles.passwordInput, { writingDirection: "ltr" }]}
+            />
+
+            <TouchableOpacity
+              style={styles.eyeButton}
+              onPress={() => setConfirmPasswordHidden((prev) => !prev)}
+              activeOpacity={0.7}
+              hitSlop={10}
+            >
+              <Ionicons
+                name={confirmPasswordHidden ? "eye-off-outline" : "eye-outline"}
+                size={22}
+                color="#fff"
+              />
+            </TouchableOpacity>
+          </View>
 
           <Text
             style={[
@@ -379,6 +413,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
   },
+  langWrap: { position: "absolute", top: 55, right: 0, zIndex: 10 },
   overlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(0,0,0,0.55)",
@@ -407,6 +442,24 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginBottom: 12,
     color: "#fff",
+  },
+  passwordContainer: {
+    position: "relative",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+
+  passwordInput: {
+    marginBottom: 0,
+    paddingRight: 48,
+  },
+
+  eyeButton: {
+    position: "absolute",
+    right: 12,
+    top: 0,
+    bottom: 12,
+    justifyContent: "center",
   },
   button: {
     backgroundColor: "#2563EB",

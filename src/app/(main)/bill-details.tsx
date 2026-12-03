@@ -164,6 +164,11 @@ export default function PatientBillDetails() {
               <Text style={[styles.medInfo, textDirection]}>
                 {t("billDetails.quantity")}: {qty} × Rs {price}
               </Text>
+              {item.replaced && !!item.originalName && (
+                <Text style={[styles.medInfo, textDirection]}>
+                  {t("substitution.replacedFrom")}: {item.originalName} ({t("substitution.replacedNote")})
+                </Text>
+              )}
             </View>
           );
         })}

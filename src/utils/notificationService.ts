@@ -1,11 +1,62 @@
 import { db } from "@/src/config/firebaseConfig";
+import {
+    lookupTranslation,
+    TranslationKey,
+    TranslationParams,
+} from "@/src/i18n";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 
-export type NotifInput = {
+/**
+ * Notifications are read by someone else, possibly in another language.
+ * So we never store translated text from the sender's phone. We store the
+ * dictionary keys + params and the receiver's app translates them (see notifTitle / notifBody).
+ * title/body keep the English text only as a fallback for search and old app versions.
+ */
+export type NotifText = {
+    titleKey: TranslationKey;
+    bodyKey: TranslationKey;
+    params?: TranslationParams;
+};
+
+export const notifTextFields = (n: NotifText) => ({
+    title: lookupTranslation("en", n.titleKey, n.params),
+    body: lookupTranslation("en", n.bodyKey, n.params),
+    titleKey: n.titleKey,
+    bodyKey: n.bodyKey,
+    params: n.params || {},
+});
+
+/** Params may carry a stored role like "Reception". Translate it for the viewer. */
+const ROLE_KEYS: Record<string, TranslationKey> = {
+    Reception: "common.roles.reception",
+    Pharmacy: "common.roles.pharmacy",
+    Lab: "common.roles.lab",
+    Admin: "common.roles.admin",
+    Doctor: "common.roles.doctor",
+    Patient: "common.roles.patient",
+    Staff: "common.roles.staff",
+};
+
+export const roleText = (storedRole: any, t: (k: TranslationKey) => string) =>
+    ROLE_KEYS[String(storedRole || "")] ? t(ROLE_KEYS[String(storedRole)]) : String(storedRole || "");
+
+type Translate = (key: TranslationKey, params?: TranslationParams) => string;
+
+const viewParams = (n: any, t: Translate) => {
+    const p = { ...(n?.params || {}) };
+    if (p.role) p.role = roleText(p.role, t);
+    return p;
+};
+
+export const notifTitle = (n: any, t: Translate): string =>
+    n?.titleKey ? t(n.titleKey, viewParams(n, t)) : String(n?.title || "");
+
+export const notifBody = (n: any, t: Translate): string =>
+    n?.bodyKey ? t(n.bodyKey, viewParams(n, t)) : String(n?.body || "");
+
+export type NotifInput = NotifText & {
     toRole?: string;
     toUid?: string;
-    title: string;
-    body: string;
     refType?: string;  // appointment | order | prescription | labOrder
     refId?: string;
     cat?: "payment" | "general";
@@ -24,23 +75,26 @@ export const isPaymentNotif = (n: any) => {
     return n?.type === "info" && PAY_RE.test(`${n.title || ""} ${n.body || ""}`);
 };
 
-export const infoNotif = (n: NotifInput, fromUid: string) => ({
-    ...(n.extra || {}),
-    toRole: n.toRole || "",
-    toUid: n.toUid || "",
-    type: "info",
-    cat: n.cat || (PAY_RE.test(`${n.title} ${n.body}`) ? "payment" : "general"),
-    title: n.title,
-    body: n.body,
-    refType: n.refType || "",
-    refId: n.refId || "",
-    patientName: n.patientName || "",
-    patientId: n.patientId || "",
-    phone: n.phone || "",
-    fromUid,
-    status: "new",
-    createdAt: serverTimestamp(),
-});
+export const infoNotif = (n: NotifInput, fromUid: string) => {
+    const text = notifTextFields(n);
+
+    return {
+        ...(n.extra || {}),
+        toRole: n.toRole || "",
+        toUid: n.toUid || "",
+        type: "info",
+        ...text,
+        cat: n.cat || (PAY_RE.test(`${text.title} ${text.body}`) ? "payment" : "general"),
+        refType: n.refType || "",
+        refId: n.refId || "",
+        patientName: n.patientName || "",
+        patientId: n.patientId || "",
+        phone: n.phone || "",
+        fromUid,
+        status: "new",
+        createdAt: serverTimestamp(),
+    };
+};
 
 export const notify = async (n: NotifInput, fromUid: string) => {
     if (!n.toRole && !n.toUid) return;

@@ -1,11 +1,33 @@
 import { db } from "@/src/config/firebaseConfig";
+import { useAuth } from "@/src/context/AuthContext";
 import { useLanguage } from "@/src/context/LanguageContext";
 import { useTranslation } from "@/src/hooks/useTranslation";
+import {
+    createLabOrder,
+    getLabTests,
+    orderTotal,
+    toOrderTest,
+} from "@/src/utils/labService";
+import { notify } from "@/src/utils/notificationService";
+import { labStatusLabel } from "@/src/utils/statusLabels";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { doc, onSnapshot } from "firebase/firestore";
+import {
+    collection,
+    doc,
+    onSnapshot,
+    query,
+    where,
+} from "firebase/firestore";
 import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import {
+    ActivityIndicator,
+    Alert,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
+} from "react-native";
 import { COLORS, RADIUS } from "../constants/theme";
 
 export default function PrescriptionLabCard({
@@ -18,38 +40,157 @@ export default function PrescriptionLabCard({
     const { t } = useTranslation();
     const { isUrdu } = useLanguage();
 
+    const { user, profile } = useAuth();
+
     const [order, setOrder] = useState<any>(null);
+    const [sending, setSending] = useState(false);
 
     const rtl = isUrdu
         ? { writingDirection: "rtl" as const, textAlign: "right" as const }
         : {};
 
+    // The lab only gets an order after the patient orders it.
+    // Old prescriptions already have labOrderId; new ones are matched by prescriptionId.
     useEffect(() => {
-        if (!rx?.labOrderId) return;
+        if (!rx?.id && !rx?.labOrderId) return;
+
+        if (rx?.labOrderId) {
+            return onSnapshot(
+                doc(db, "labOrders", rx.labOrderId),
+                (s) =>
+                    setOrder(s.exists() ? { id: s.id, ...(s.data() as any) } : null),
+                () => setOrder(null),
+            );
+        }
+
+        if (!user?.uid) return;
+
+        const q =
+            viewer === "doctor"
+                ? query(collection(db, "labOrders"), where("doctorId", "==", user.uid))
+                : profile?.patientId && rx?.patientId === profile.patientId
+                    ? query(
+                        collection(db, "labOrders"),
+                        where("patientId", "==", profile.patientId),
+                    )
+                    : query(collection(db, "labOrders"), where("userId", "==", user.uid));
 
         return onSnapshot(
-            doc(db, "labOrders", rx.labOrderId),
-            (s) => setOrder(s.exists() ? { id: s.id, ...(s.data() as any) } : null),
+            q,
+            (s) => {
+                const hit = s.docs
+                    .map((d) => ({ id: d.id, ...(d.data() as any) }))
+                    .find((o: any) => o.prescriptionId === rx.id);
+                setOrder(hit || null);
+            },
             () => setOrder(null),
         );
-    }, [rx?.labOrderId]);
+    }, [rx?.id, rx?.labOrderId, rx?.patientId, user?.uid, profile?.patientId, viewer]);
 
     const tests: any[] = rx?.labTests || [];
 
     if (tests.length === 0 && !rx?.labNotes) return null;
 
-    const status = order?.status || "Requested";
+    const status = order?.status || "";
     const ready = status === "Report Ready" || status === "Delivered";
 
-    const getStatusLabel = () => {
-        if (status === "Requested") return t("prescriptionLab.requested");
-        if (status === "Report Ready") {
-            return isUrdu ? "رپورٹ تیار ہے" : "Report Ready";
+    const getStatusLabel = () =>
+        order ? labStatusLabel(status) : t("prescriptionLab.notOrdered");
+
+    const sendOrder = async () => {
+        if (sending || order || !user?.uid) return;
+
+        setSending(true);
+
+        // Fail hone par pata chale ke kaun sa step tha (catalog / order / notify)
+        let step = "catalog";
+
+        try {
+            // Take the full test definitions (parameters/ranges) from the catalog.
+            // Catalog na parha jaye to nuskhe ke apne test (naam, qeemat) se order chalta rahe.
+            let catalog: any[] = [];
+
+            try {
+                catalog = await getLabTests();
+            } catch (e) {
+                console.log("[order-lab] catalog read failed", e);
+            }
+
+            const picked = tests.map((x) => {
+                const full = catalog.find((c: any) => c.id === x.testId);
+                return full
+                    ? toOrderTest(full)
+                    : toOrderTest({ id: x.testId || "", name: x.name, price: x.price });
+            });
+            const total = orderTotal(picked);
+
+            step = "order";
+
+            const created = await createLabOrder({
+                patientId: String(rx.patientId || ""),
+                userId: user.uid,
+                patientName: String(rx.patientName || ""),
+                phone: String(rx.phone || ""),
+                gender: String(rx.gender || ""),
+                age: String(rx.age || ""),
+                DOB: "",
+                doctorId: String(rx.doctorId || ""),
+                doctorName: String(rx.doctorName || ""),
+                source: "doctor",
+                prescriptionId: rx.id,
+                requestedNotes: String(rx.labNotes || ""),
+                tests: picked,
+                total,
+                paid: false,
+                status: "Requested",
+                remarks: "",
+                appointmentId: String(rx.appointmentId || ""),
+            });
+
+            step = "notify";
+
+            await notify(
+                {
+                    patientName: String(rx.patientName || ""),
+                    patientId: String(rx.patientId || ""),
+                    phone: String(rx.phone || ""),
+                    toRole: "lab",
+                    titleKey: "prescriptionLab.labOrderedTitle",
+                    bodyKey: "prescriptionLab.labOrderedBody",
+                    params: {
+                        name: String(rx.patientName || ""),
+                        count: picked.length,
+                        amount: total,
+                    },
+                    refType: "labOrder",
+                    refId: created.id,
+                },
+                user.uid,
+            );
+
+            Alert.alert(t("common.success"), t("prescriptionLab.orderSent"));
+        } catch (e: any) {
+            console.log("[order-lab]", step, e?.code, e?.message);
+            Alert.alert(
+                t("common.error"),
+                `${t("prescriptionLab.orderFailed")}\n(${step}: ${e?.code || e?.message || ""})`,
+            );
+        } finally {
+            setSending(false);
         }
-        if (status === "Delivered") {
-            return isUrdu ? "موصول ہو گئی" : "Delivered";
-        }
-        return status;
+    };
+
+    const confirmOrder = () => {
+        const total = orderTotal(tests);
+
+        Alert.alert(
+            t("prescriptionLab.confirmTitle"),
+            t("prescriptionLab.confirmBody", { count: tests.length, amount: total }),
+            [
+                { text: t("common.cancel"), style: "cancel" },
+                { text: t("prescriptionLab.orderTests"), onPress: sendOrder },
+            ],
+        );
     };
 
     const openReport = () => {
@@ -78,12 +219,18 @@ export default function PrescriptionLabCard({
                 <View
                     style={[
                         s.badge,
-                        { backgroundColor: ready ? "#DCFCE7" : "#FEF3C7" },
+                        {
+                            backgroundColor: ready
+                                ? "#DCFCE7"
+                                : order
+                                    ? "#FEF3C7"
+                                    : "#E2E8F0",
+                        },
                     ]}
                 >
                     <Text
                         style={{
-                            color: ready ? "#16A34A" : "#D97706",
+                            color: ready ? "#16A34A" : order ? "#D97706" : "#475569",
                             fontWeight: "700",
                             fontSize: 11,
                         }}
@@ -120,6 +267,45 @@ export default function PrescriptionLabCard({
                         {rx.labNotes}
                     </Text>
                 </View>
+            )}
+
+            {!order && viewer === "patient" && (
+                <>
+                    <Text style={[s.hint, rtl]}>{t("prescriptionLab.orderHint")}</Text>
+
+                    <TouchableOpacity
+                        style={[s.btn, sending && { opacity: 0.6 }]}
+                        onPress={confirmOrder}
+                        disabled={sending}
+                    >
+                        {sending ? (
+                            <ActivityIndicator color="#fff" />
+                        ) : (
+                            <>
+                                <Ionicons name="flask" size={18} color="#fff" />
+                                <Text style={s.btnT}>
+                                    {t("prescriptionLab.orderTests")}
+                                </Text>
+                            </>
+                        )}
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        style={s.btnAlt}
+                        onPress={() => router.push("/(main)/lab-info" as any)}
+                    >
+                        <Ionicons name="call-outline" size={18} color="#0D9488" />
+                        <Text style={s.btnAltT}>{t("prescriptionLab.contactLab")}</Text>
+                    </TouchableOpacity>
+                </>
+            )}
+
+            {!order && viewer === "doctor" && (
+                <Text style={[s.hint, rtl]}>{t("prescriptionLab.patientNotOrdered")}</Text>
+            )}
+
+            {!!order && !ready && viewer === "patient" && (
+                <Text style={[s.hint, rtl]}>{t("prescriptionLab.visitLab")}</Text>
             )}
 
             {ready && (
@@ -194,6 +380,27 @@ const s = StyleSheet.create({
         height: 46,
         borderRadius: 12,
         marginTop: 12,
+    },
+    hint: {
+        color: "#64748B",
+        fontSize: 12,
+        lineHeight: 18,
+        marginTop: 10,
+    },
+    btnAlt: {
+        flexDirection: "row",
+        justifyContent: "center",
+        alignItems: "center",
+        height: 44,
+        borderRadius: 12,
+        marginTop: 8,
+        borderWidth: 1,
+        borderColor: "#0D9488",
+    },
+    btnAltT: {
+        color: "#0D9488",
+        fontWeight: "700",
+        marginLeft: 8,
     },
     btnT: {
         color: "#fff",

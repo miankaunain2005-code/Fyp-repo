@@ -1,10 +1,10 @@
+import { useTranslation } from "@/src/hooks/useTranslation";
 import {
     ExpoSpeechRecognitionModule,
     useSpeechRecognitionEvent,
 } from "expo-speech-recognition";
 import { useEffect, useRef, useState } from "react";
-
-const DEBUG = true; // masla theek ho jaye to false kar dein
+const DEBUG = false;
 
 const log = (...a: any[]) => {
     if (DEBUG) console.log("[voice]", ...a);
@@ -14,6 +14,7 @@ const log = (...a: any[]) => {
 const isContinuation = (prev: string, next: string) => {
     const p = prev.toLowerCase().trim();
     const n = next.toLowerCase().trim();
+
     if (!p) return true;
     if (!n) return true;
     const k = Math.min(3, p.length, n.length);
@@ -47,7 +48,7 @@ export function useVoiceDictation(lang: string, hints: string[] = []) {
         setTextState(committed.current);
         log("commit ->", committed.current);
     };
-
+    const { t } = useTranslation();
     const begin = () => {
         ExpoSpeechRecognitionModule.start({
             lang,
@@ -82,7 +83,7 @@ export function useVoiceDictation(lang: string, hints: string[] = []) {
 
         // Naya segment shuru hua? Pichla interim save kar lo
         if (interimRef.current && !isContinuation(interimRef.current, t)) {
-            log("segment reset, saving previo    us interim");
+            log("segment reset, saving previous interim");
             commit(interimRef.current);
         }
         interimRef.current = t;
@@ -120,7 +121,7 @@ export function useVoiceDictation(lang: string, hints: string[] = []) {
         try {
             const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
             if (!perm.granted) {
-                setError("Mic ki permission nahi mili. Settings se allow karein.");
+                setError(t("voiceDictation.permissionDenied"));
                 return;
             }
             setError("");
@@ -128,7 +129,7 @@ export function useVoiceDictation(lang: string, hints: string[] = []) {
             begin();
         } catch (e: any) {
             want.current = false;
-            setError(e?.message || "Recording shuru nahi hui.");
+            setError(e?.message || t("voiceDictation.recordingFailed"));
         }
     };
 

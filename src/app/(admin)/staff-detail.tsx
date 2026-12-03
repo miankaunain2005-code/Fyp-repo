@@ -59,12 +59,14 @@ export default function StaffDetail() {
     const [gender, setGender] = useState("");
     const [role, setRole] = useState("");
     const [saving, setSaving] = useState(false);
+
+    // Pharmacy profile jaisa: pehle sab read-only, pencil dabane par edit mode
+    const [editing, setEditing] = useState(false);
     const filled = useRef(false);
 
-    const [emailOpen, setEmailOpen] = useState(false);
-    const [newEmail, setNewEmail] = useState("");
+    // First-login accounts need a temporary password if their login email is replaced.
     const [newPass, setNewPass] = useState(generatePassword());
-    const [emailBusy, setEmailBusy] = useState(false);
+    const replacementDone = useRef(false);
 
     const [issued, setIssued] = useState<null | {
         email: string;
@@ -128,6 +130,22 @@ export default function StaffDetail() {
         return placeholders[key] || fallback;
     };
 
+    // Staff ki saved info se form bharna (shuru mein aur edit cancel karte waqt)
+    const fillForm = (d: any) => {
+        const values: Record<string, string> = {};
+
+        staffFields(d.role).forEach((field) => {
+            values[field.key] = String(d[field.key] ?? "");
+        });
+
+        values.email = String(d.email ?? "");
+        values.phone = formatPhoneInput(values.phone || "");
+
+        setVals(values);
+        setGender(d.gender || "");
+        setRole(d.role);
+    };
+
     useEffect(() => {
         if (!uid) return;
 
@@ -138,26 +156,15 @@ export default function StaffDetail() {
             (snap) => {
                 const d = snap.data();
 
+                if (d?.deleted && replacementDone.current) {
+                    return;
+                }
+
                 setData(d || null);
 
                 if (d && !d.deleted && !filled.current) {
                     filled.current = true;
-
-                    const values: Record<string, string> = {};
-
-                    staffFields(d.role).forEach((field) => {
-                        values[field.key] = String(
-                            d[field.key] ?? "",
-                        );
-                    });
-
-                    values.phone = formatPhoneInput(
-                        values.phone || "",
-                    );
-
-                    setVals(values);
-                    setGender(d.gender || "");
-                    setRole(d.role);
+                    fillForm(d);
                 }
             },
         );
@@ -205,9 +212,29 @@ export default function StaffDetail() {
     const inactive = data.active === false;
     const neverLoggedIn = data.mustChangePassword === true;
 
-    // ---------------- Save staff details ----------------
+    // ---------------- Save staff details + login email ----------------
 
     const doSave = async () => {
+        const cleanEmail = (vals.email || "").trim().toLowerCase();
+        const emailChanged =
+            cleanEmail !== String(data.email || "").trim().toLowerCase();
+
+        if (emailChanged && !isValidEmail(cleanEmail)) {
+            Alert.alert(
+                t("admin.staffDetail.loginEmail"),
+                t("admin.staffDetail.emailInvalid"),
+            );
+            return;
+        }
+
+        if (emailChanged && neverLoggedIn && newPass.length < 8) {
+            Alert.alert(
+                t("admin.addStaff.temporaryPassword"),
+                t("admin.staffDetail.passwordLength"),
+            );
+            return;
+        }
+
         setSaving(true);
 
         try {
@@ -227,9 +254,7 @@ export default function StaffDetail() {
                         : value;
             });
 
-            const keep = new Set(
-                fields.map((field) => field.key),
-            );
+            const keep = new Set(fields.map((field) => field.key));
 
             staffFields(data.role).forEach((field) => {
                 if (!keep.has(field.key)) {
@@ -241,25 +266,73 @@ export default function StaffDetail() {
                 patch.roleChangedAt = serverTimestamp();
             }
 
-            await updateDoc(
-                doc(db, "users", String(uid)),
-                patch,
-            );
+            // Logged-in staff confirm the email change themselves using the
+            // existing secure verification flow. Never write Auth email here.
+            if (emailChanged && !neverLoggedIn) {
+                await requestEmailChange(
+                    String(uid),
+                    cleanEmail,
+                    user!.uid,
+                );
+            }
+
+            // Save profile fields first. For first-login staff, reissueStaffAccount
+            // reads this updated profile before creating the replacement account.
+            await updateDoc(doc(db, "users", String(uid)), patch);
+
+            if (emailChanged && neverLoggedIn) {
+                replacementDone.current = true;
+
+                try {
+                    await reissueStaffAccount(
+                        String(uid),
+                        cleanEmail,
+                        newPass,
+                        user!.uid,
+                    );
+
+                    setEditing(false);
+                    setIssued({
+                        email: cleanEmail,
+                        password: newPass,
+                        name: data.name,
+                        role: currentRole,
+                    });
+                    return;
+                } catch (error) {
+                    replacementDone.current = false;
+                    throw error;
+                }
+            }
+
+            setEditing(false);
 
             Alert.alert(
                 t("admin.staffDetail.saved"),
-                roleChanged
-                    ? t("admin.staffDetail.roleChanged")
-                    : t("admin.staffDetail.infoUpdated"),
+                emailChanged
+                    ? t("admin.staffDetail.requestSubmittedMessage")
+                    : roleChanged
+                        ? t("admin.staffDetail.roleChanged")
+                        : t("admin.staffDetail.infoUpdated"),
             );
         } catch (e: any) {
             Alert.alert(
                 t("admin.profile.error"),
                 friendlyAuthError(e),
             );
+        } finally {
+            setSaving(false);
         }
+    };
 
-        setSaving(false);
+    // Pencil: edit mode on. Close: badlav chhor kar purani info wapas.
+    const toggleEdit = () => {
+        if (editing) {
+            fillForm(data);
+        } else {
+            setNewPass(generatePassword());
+        }
+        setEditing(!editing);
     };
 
     const save = () => {
@@ -269,6 +342,26 @@ export default function StaffDetail() {
             Alert.alert(
                 t("admin.addStaff.pleaseCheck"),
                 err,
+            );
+            return;
+        }
+
+        const cleanEmail = (vals.email || "").trim().toLowerCase();
+        const emailChanged =
+            cleanEmail !== String(data.email || "").trim().toLowerCase();
+
+        if (emailChanged && !isValidEmail(cleanEmail)) {
+            Alert.alert(
+                t("admin.staffDetail.loginEmail"),
+                t("admin.staffDetail.emailInvalid"),
+            );
+            return;
+        }
+
+        if (emailChanged && neverLoggedIn && newPass.length < 8) {
+            Alert.alert(
+                t("admin.addStaff.temporaryPassword"),
+                t("admin.staffDetail.passwordLength"),
             );
             return;
         }
@@ -418,120 +511,6 @@ export default function StaffDetail() {
                 },
             ],
         );
-    };
-
-    // ---------------- Email change ----------------
-
-    const submitEmail = () => {
-        const clean = newEmail.trim().toLowerCase();
-
-        if (!isValidEmail(clean)) {
-            return Alert.alert(
-                t("admin.staffDetail.loginEmail"),
-                t("admin.staffDetail.emailInvalid"),
-            );
-        }
-
-        if (clean === String(data.email).toLowerCase()) {
-            return Alert.alert(
-                t("admin.staffDetail.sameEmailTitle"),
-                t("admin.staffDetail.sameEmail"),
-            );
-        }
-
-        if (neverLoggedIn) {
-            if (newPass.length < 8) {
-                return Alert.alert(
-                    t("admin.addStaff.temporaryPassword"),
-                    t("admin.staffDetail.passwordLength"),
-                );
-            }
-
-            Alert.alert(
-                t("admin.staffDetail.changeEmail"),
-                `${t("admin.staffDetail.oldEmail")}\n${data.email}\n\n${t("admin.staffDetail.newEmail")}\n${clean}\n\n${t("admin.staffDetail.notLoggedIn")}`,
-                [
-                    {
-                        text: t("admin.staffDetail.goBack"),
-                        style: "cancel",
-                    },
-                    {
-                        text: t("admin.staffDetail.yesChange"),
-                        style: "destructive",
-                        onPress: async () => {
-                            setEmailBusy(true);
-
-                            try {
-                                await reissueStaffAccount(
-                                    String(uid),
-                                    clean,
-                                    newPass,
-                                    user!.uid,
-                                );
-
-                                setEmailOpen(false);
-
-                                setIssued({
-                                    email: clean,
-                                    password: newPass,
-                                    name: data.name,
-                                    role: data.role,
-                                });
-                            } catch (e: any) {
-                                Alert.alert(
-                                    t("admin.staffDetail.failed"),
-                                    friendlyAuthError(e),
-                                );
-                            }
-
-                            setEmailBusy(false);
-                        },
-                    },
-                ],
-            );
-        } else {
-            Alert.alert(
-                t("admin.staffDetail.emailRequest"),
-                `${t("admin.staffDetail.newEmail")} ${clean}\n\n${data.name} ${isUrdu
-                    ? t("admin.staffDetail.requestMessage")
-                    : t("admin.staffDetail.requestMessage")
-                }`,
-                [
-                    {
-                        text: t("admin.staffDetail.goBack"),
-                        style: "cancel",
-                    },
-                    {
-                        text: t("admin.staffDetail.sendRequest"),
-                        onPress: async () => {
-                            setEmailBusy(true);
-
-                            try {
-                                await requestEmailChange(
-                                    String(uid),
-                                    clean,
-                                    user!.uid,
-                                );
-
-                                setEmailOpen(false);
-
-                                Alert.alert(
-                                    t("admin.staffDetail.requestSubmitted"),
-                                    t("admin.staffDetail.requestSubmittedMessage"),
-                                );
-                            } catch (e: any) {
-                                Alert.alert(
-                                    t("admin.profile.error"),
-                                    friendlyAuthError(e),
-                                );
-                            }
-
-                            setEmailBusy(false);
-                        },
-                    },
-                ],
-            );
-        }
     };
 
     // ---------------- Cancel pending email change ----------------
@@ -687,6 +666,27 @@ export default function StaffDetail() {
                         </View>
                     </View>
 
+                    {/* STAFF INFORMATION + EDIT PENCIL */}
+
+                    <View
+                        style={[
+                            s.infoHeader,
+                            { flexDirection: isUrdu ? "row-reverse" : "row" },
+                        ]}
+                    >
+                        <Text style={s.infoTitle}>
+                            {t("admin.staffDetail.staffInformation")}
+                        </Text>
+
+                        <TouchableOpacity onPress={toggleEdit}>
+                            <Ionicons
+                                name={editing ? "close" : "create-outline"}
+                                size={22}
+                                color="#4F46E5"
+                            />
+                        </TouchableOpacity>
+                    </View>
+
                     {/* ROLE */}
 
                     <Text
@@ -703,8 +703,10 @@ export default function StaffDetail() {
                             <TouchableOpacity
                                 key={r.key}
                                 onPress={() => setRole(r.key)}
+                                disabled={!editing}
                                 style={[
                                     s.gBtn,
+                                    !editing && { opacity: 0.6 },
                                     currentRole === r.key && {
                                         backgroundColor: r.color,
                                         borderColor: r.color,
@@ -750,36 +752,66 @@ export default function StaffDetail() {
                         {t("admin.staffDetail.loginEmail")}
                     </Text>
 
-                    <View style={{ flexDirection: "row" }}>
-                        <TextInput
-                            value={data.email}
-                            editable={false}
-                            style={[
-                                s.input,
-                                {
-                                    flex: 1,
-                                    backgroundColor: "#F1F5F9",
-                                    writingDirection: "ltr",
-                                    textAlign: "left",
-                                },
-                            ]}
-                        />
+                    <TextInput
+                        value={vals.email || ""}
+                        onChangeText={(value) =>
+                            setVals((previous) => ({
+                                ...previous,
+                                email: value,
+                            }))
+                        }
+                        editable={editing}
+                        autoCapitalize="none"
+                        keyboardType="email-address"
+                        autoCorrect={false}
+                        style={[
+                            s.input,
+                            !editing && s.inputDisabled,
+                            {
+                                writingDirection: "ltr",
+                                textAlign: "left",
+                            },
+                        ]}
+                    />
 
-                        <TouchableOpacity
-                            style={s.editBtn}
-                            onPress={() => {
-                                setNewEmail("");
-                                setNewPass(generatePassword());
-                                setEmailOpen(true);
-                            }}
-                        >
-                            <Ionicons
-                                name="create-outline"
-                                size={20}
-                                color="#fff"
-                            />
-                        </TouchableOpacity>
-                    </View>
+                    {editing && neverLoggedIn &&
+                        (vals.email || "").trim().toLowerCase() !==
+                        String(data.email || "").trim().toLowerCase() && (
+                            <View style={{ marginTop: 8 }}>
+                                <Text style={s.label}>
+                                    {t("admin.staffDetail.newTemporaryPassword")}
+                                </Text>
+                                <View style={{ flexDirection: "row" }}>
+                                    <TextInput
+                                        value={newPass}
+                                        onChangeText={setNewPass}
+                                        autoCapitalize="none"
+                                        style={[
+                                            s.input,
+                                            {
+                                                flex: 1,
+                                                fontWeight: "700",
+                                                writingDirection: "ltr",
+                                                textAlign: "left",
+                                            },
+                                        ]}
+                                    />
+                                    <TouchableOpacity
+                                        style={s.editBtn}
+                                        onPress={() => setNewPass(generatePassword())}
+                                    >
+                                        <Ionicons
+                                            name="refresh"
+                                            size={20}
+                                            color="#fff"
+                                        />
+                                    </TouchableOpacity>
+                                </View>
+                                <Text style={s.warn}>
+                                    {t("admin.staffDetail.newAccountInfo")}
+                                </Text>
+                            </View>
+                        )}
 
                     {!!data.pendingEmail && (
                         <View style={s.pending}>
@@ -828,8 +860,10 @@ export default function StaffDetail() {
                             <TouchableOpacity
                                 key={g}
                                 onPress={() => setGender(g)}
+                                disabled={!editing}
                                 style={[
                                     s.gBtn,
+                                    !editing && { opacity: 0.6 },
                                     gender === g && s.gOn,
                                 ]}
                             >
@@ -878,6 +912,7 @@ export default function StaffDetail() {
                                     field.placeholder ?? "",
                                 )}
                                 keyboardType={field.keyboard || "default"}
+                                editable={editing}
                                 multiline={field.multiline}
                                 maxLength={
                                     field.key === "cnic"
@@ -888,6 +923,7 @@ export default function StaffDetail() {
                                 }
                                 style={[
                                     s.input,
+                                    !editing && s.inputDisabled,
                                     {
                                         textAlign:
                                             field.key === "phone" ||
@@ -909,19 +945,21 @@ export default function StaffDetail() {
                         </View>
                     ))}
 
-                    <TouchableOpacity
-                        style={s.save}
-                        onPress={save}
-                        disabled={saving}
-                    >
-                        {saving ? (
-                            <ActivityIndicator color="#fff" />
-                        ) : (
-                            <Text style={s.saveT}>
-                                {t("admin.staffDetail.save")}
-                            </Text>
-                        )}
-                    </TouchableOpacity>
+                    {editing && (
+                        <TouchableOpacity
+                            style={s.save}
+                            onPress={save}
+                            disabled={saving}
+                        >
+                            {saving ? (
+                                <ActivityIndicator color="#fff" />
+                            ) : (
+                                <Text style={s.saveT}>
+                                    {t("admin.staffDetail.save")}
+                                </Text>
+                            )}
+                        </TouchableOpacity>
+                    )}
 
                     <TouchableOpacity
                         style={s.outline}
@@ -1002,142 +1040,6 @@ export default function StaffDetail() {
                     </TouchableOpacity>
                 </View>
             </ScrollView>
-
-            {/* EMAIL EDIT MODAL */}
-
-            <Modal
-                visible={emailOpen}
-                transparent
-                animationType="fade"
-                onRequestClose={() => setEmailOpen(false)}
-            >
-                <View style={s.overlay}>
-                    <View style={s.modal}>
-                        <Text style={s.mTitle}>
-                            {t("admin.staffDetail.changeLoginEmail")}
-                        </Text>
-
-                        <Text
-                            style={[
-                                s.mSub,
-                                {
-                                    writingDirection: textDirection,
-                                },
-                            ]}
-                        >
-                            {neverLoggedIn
-                                ? t("admin.staffDetail.newAccountInfo")
-                                : t("admin.staffDetail.activeAccountInfo")}
-                        </Text>
-
-                        <Text
-                            style={[
-                                s.label,
-                                {
-                                    textAlign,
-                                    writingDirection: textDirection,
-                                },
-                            ]}
-                        >
-                            {t("admin.staffDetail.validNewEmail")}
-                        </Text>
-
-                        <TextInput
-                            value={newEmail}
-                            onChangeText={setNewEmail}
-                            autoCapitalize="none"
-                            keyboardType="email-address"
-                            placeholder="staff@gmail.com"
-                            style={[
-                                s.input,
-                                {
-                                    writingDirection: "ltr",
-                                    textAlign: "left",
-                                },
-                            ]}
-                        />
-
-                        {neverLoggedIn && (
-                            <>
-                                <Text
-                                    style={[
-                                        s.label,
-                                        {
-                                            textAlign,
-                                            writingDirection: textDirection,
-                                        },
-                                    ]}
-                                >
-                                    {t("admin.staffDetail.newTemporaryPassword")}
-                                </Text>
-
-                                <View style={{ flexDirection: "row" }}>
-                                    <TextInput
-                                        value={newPass}
-                                        onChangeText={setNewPass}
-                                        autoCapitalize="none"
-                                        style={[
-                                            s.input,
-                                            {
-                                                flex: 1,
-                                                fontWeight: "700",
-                                                writingDirection: "ltr",
-                                                textAlign: "left",
-                                            },
-                                        ]}
-                                    />
-
-                                    <TouchableOpacity
-                                        style={s.editBtn}
-                                        onPress={() =>
-                                            setNewPass(generatePassword())
-                                        }
-                                    >
-                                        <Ionicons
-                                            name="refresh"
-                                            size={20}
-                                            color="#fff"
-                                        />
-                                    </TouchableOpacity>
-                                </View>
-                            </>
-                        )}
-
-                        <TouchableOpacity
-                            style={s.save}
-                            onPress={submitEmail}
-                            disabled={emailBusy}
-                        >
-                            {emailBusy ? (
-                                <ActivityIndicator color="#fff" />
-                            ) : (
-                                <Text style={s.saveT}>
-                                    {neverLoggedIn
-                                        ? t("admin.staffDetail.createNewAccount")
-                                        : t("admin.staffDetail.sendRequest")}
-                                </Text>
-                            )}
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                            onPress={() => setEmailOpen(false)}
-                            style={{
-                                padding: 14,
-                                alignItems: "center",
-                            }}
-                        >
-                            <Text
-                                style={{
-                                    color: "#64748B",
-                                    fontWeight: "700",
-                                }}
-                            >
-                                {t("admin.staffDetail.cancelButton")}
-                            </Text>
-                        </TouchableOpacity>
-                    </View>
-                </View>
-            </Modal>
 
             {/* NEW ACCOUNT CREDENTIALS MODAL */}
 
@@ -1285,6 +1187,13 @@ const s = StyleSheet.create({
         backgroundColor: "#fff",
     },
     gOn: { backgroundColor: "#4F46E5", borderColor: "#4F46E5" },
+    inputDisabled: { backgroundColor: "#F1F5F9", color: "#64748B" },
+    infoHeader: {
+        justifyContent: "space-between",
+        alignItems: "center",
+        marginTop: 18,
+    },
+    infoTitle: { fontSize: 16, fontWeight: "800", color: "#0F172A" },
     gT: { fontWeight: "700", color: "#334155", fontSize: 12 },
     warn: { color: "#B45309", fontSize: 12, marginTop: 8, lineHeight: 18 },
     editBtn: {

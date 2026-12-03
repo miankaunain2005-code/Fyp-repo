@@ -1,4 +1,4 @@
-import { appText } from "@/src/utils/appLanguage";
+import { appTranslate } from "@/src/utils/appLanguage";
 
 // Kisi bhi string se pehla number nikalta hai
 export const parseNumber = (value: any, defaultValue: number = 1): number => {
@@ -35,8 +35,8 @@ export const getQuantityBreakdown = (medicine: any): string => {
 
   const durationDays = parseNumber(medicine.duration, 1);
 
-  return appText(
-    `${perDose} × ${timesPerDay}/day × ${durationDays} days`,
-    `${perDose} × دن میں ${timesPerDay} بار × ${durationDays} دن`,
-  );
+  return appTranslate("prescription.quantityBreakdown")
+    .replace("{perDose}", String(perDose))
+    .replace("{timesPerDay}", String(timesPerDay))
+    .replace("{durationDays}", String(durationDays));
 };

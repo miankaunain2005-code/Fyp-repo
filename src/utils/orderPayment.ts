@@ -1,5 +1,5 @@
 import { db } from "@/src/config/firebaseConfig";
-import { appText } from "@/src/utils/appLanguage";
+import { appTranslate } from "@/src/utils/appLanguage";
 import { infoNotif, notify, roleLabel } from "@/src/utils/notificationService";
 import { normalizeTid } from "@/src/utils/paymentService";
 import {
@@ -21,19 +21,19 @@ export const ORDER_PAY_STYLE: Record<string, { bg: string; fg: string; label: st
 const paymentLabel = (status: string) => {
     switch (status) {
         case "Unpaid":
-            return appText("Cash on Delivery", "ڈیلیوری پر نقد ادائیگی");
+            return appTranslate("payment.cashOnDelivery");
         case "Awaiting Bill":
-            return appText("Online - pay after bill", "آن لائن - بل کے بعد ادائیگی");
+            return appTranslate("payment.onlineAfterBill");
         case "Payment Due":
-            return appText("Payment Due", "ادائیگی باقی ہے");
+            return appTranslate("payment.paymentDue");
         case "Pending Verification":
-            return appText("Verifying", "تصدیق جاری ہے");
+            return appTranslate("payment.verifying");
         case "Paid":
-            return appText("Paid", "ادا شدہ");
+            return appTranslate("payment.paidStatus");
         case "Rejected":
-            return appText("Payment Rejected", "ادائیگی مسترد کر دی گئی");
+            return appTranslate("payment.paymentRejected");
         default:
-            return appText("Cash on Delivery", "ڈیلیوری پر نقد ادائیگی");
+            return appTranslate("payment.cashOnDelivery");
     }
 };
 
@@ -69,6 +69,7 @@ export const dispensePaymentPatch = (order: any, total: number) => {
 };
 
 export async function submitPaymentForOrder(
+
     order: any,
     pay: { tid: string; sender: string; method: string },
     fromUid: string,
@@ -90,9 +91,8 @@ export async function submitPaymentForOrder(
         refType: "order",
         refId: order.id,
         billId: order.billId || "",
-        title: `${appText("Online payment", "آن لائن ادائیگی")} Rs ${amount}`,
-        body: `${order.patientName || appText("Patient", "مریض")} • Order #${order.id.slice(0, 8).toUpperCase()} • ${pay.method} • TID ${tid}`,
-        amount,
+        title: `${appTranslate("payment.onlinePayment")} Rs ${amount}`,
+        body: `${order.patientName || appTranslate("common.roles.patient")} • Order #${order.id.slice(0, 8).toUpperCase()} • ${pay.method} • TID ${tid}`, amount,
         txnId: tid,
         sender: pay.sender,
         method: pay.method,
@@ -148,11 +148,9 @@ export async function verifyOrderPayment(
             doc(collection(db, "notifications")),
             infoNotif({
                 toUid: notif.fromUid,
-                title: appText("Order payment verified ✅", "آرڈر کی ادائیگی کی تصدیق ہو گئی ✅"),
-                body: appText(
-                    `Your payment has been confirmed. Verified by: ${who}`,
-                    `آپ کی ادائیگی کی تصدیق ہو گئی ہے۔ تصدیق کنندہ: ${who}`,
-                ),
+                titleKey: "payment.orderPaymentVerified",
+                bodyKey: "payment.orderPaymentConfirmed",
+                params: { who },
                 refType: "order",
                 refId: notif.refId,
             }, by.uid),
@@ -196,11 +194,9 @@ export async function rejectOrderPayment(
             doc(collection(db, "notifications")),
             infoNotif({
                 toUid: notif.fromUid,
-                title: appText("Order payment rejected ❌", "آرڈر کی ادائیگی مسترد کر دی گئی ❌"),
-                body: appText(
-                    `Reason: ${reason}. Rejected by: ${who}. Submit your TID again from the order screen.`,
-                    `وجہ: ${reason}۔ مسترد کرنے والا: ${who}۔ آرڈر اسکرین سے دوبارہ TID بھیجیں۔`,
-                ),
+                titleKey: "payment.orderPaymentRejected",
+                bodyKey: "payment.orderPaymentRejectReason",
+                params: { reason, who },
                 refType: "order",
                 refId: notif.refId,
             }, by.uid),
@@ -233,11 +229,9 @@ export async function markOrderCashReceived(order: any, by: By) {
     if (order.userId) {
         await notify({
             toUid: order.userId,
-            title: appText("Order delivered ✅", "آرڈر ڈیلیور ہو گیا ✅"),
-            body: appText(
-                `Cash received. Received by: ${by.name} (${roleLabel(by.role)})`,
-                `نقد رقم وصول ہو گئی۔ وصول کرنے والا: ${by.name} (${roleLabel(by.role)})`,
-            ),
+            titleKey: "payment.orderDelivered",
+            bodyKey: "payment.cashReceivedBy",
+            params: { name: by.name, role: roleLabel(by.role) },
             refType: "order",
             refId: order.id,
         }, by.uid);
@@ -253,11 +247,8 @@ export async function markOrderDelivered(order: any, byUid: string) {
     if (order.userId) {
         await notify({
             toUid: order.userId,
-            title: appText("Order delivered ✅", "آرڈر ڈیلیور ہو گیا ✅"),
-            body: appText(
-                "Your order has been delivered.",
-                "آپ کا آرڈر ڈیلیور کر دیا گیا ہے۔",
-            ),
+            titleKey: "payment.orderDelivered",
+            bodyKey: "payment.orderDeliveredMessage",
             refType: "order",
             refId: order.id,
         }, byUid);

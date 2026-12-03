@@ -3,17 +3,25 @@ import DocShareCard from "@/src/components/DocShareCard";
 import OrderPayBox from "@/src/components/OrderPayBox";
 import { db } from "@/src/config/firebaseConfig";
 import { COLORS, RADIUS } from "@/src/constants/theme";
+import { useAuth } from "@/src/context/AuthContext";
 import { useLanguage } from "@/src/context/LanguageContext";
 import { useTranslation } from "@/src/hooks/useTranslation";
 import { pharmacyBillHtml } from "@/src/utils/docExport";
 import {
+  CANCELLABLE,
+  patientCancelOrder,
+  respondSubstitution,
+  substitutionTotal
+} from "@/src/utils/orderSubstitution";
+import {
   callNumber,
   fmtDate,
   getPharmacyInfo,
+  orderStatusLabel,
   orderTotal,
   orderTotalLabel,
   PharmacyInfo,
-  STATUS_STYLE,
+  STATUS_STYLE
 } from "@/src/utils/pharmacyInfo";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
@@ -21,6 +29,7 @@ import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -37,7 +46,38 @@ export default function OrderSuccess() {
   const [loading, setLoading] = useState(true);
   const [order, setOrder] = useState<any>(null);
   const [pharmacy, setPharmacy] = useState<PharmacyInfo | null>(null);
+  const { user } = useAuth();
+  const [busy, setBusy] = useState(false);
 
+  const respond = async (itemIndex: number, approve: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await respondSubstitution(order, itemIndex, approve, user?.uid || "");
+    } catch (e) {
+      console.log(e);
+      Alert.alert(t("common.error"), t("substitution.failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelOrder = () =>
+    Alert.alert(t("substitution.cancelOrderTitle"), t("substitution.cancelOrderBody"), [
+      { text: t("substitution.keepOrder"), style: "cancel" },
+      {
+        text: t("substitution.cancelOrder"),
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await patientCancelOrder(order, user?.uid || "");
+          } catch (e) {
+            console.log(e);
+            Alert.alert(t("common.error"), t("substitution.failed"));
+          }
+        },
+      },
+    ]);
   useEffect(() => {
     if (!orderId) {
       setLoading(false);
@@ -108,6 +148,7 @@ export default function OrderSuccess() {
     Dispensed: "dispensed",
     Delivered: "delivered",
     Cancelled: "cancelled",
+    AwaitingPatient: "awaitingPatient"
   };
 
   const statusTranslation = statusKey[order.status] || "placed";
@@ -157,15 +198,100 @@ export default function OrderSuccess() {
                 { color: st.fg, writingDirection: textDirection },
               ]}
             >
-              {order.status === "Placed"
-                ? t("orderSuccess.placed")
-                : order.status}
+              {orderStatusLabel(order.status)}
             </Text>
           </View>
           <Ionicons name={st.icon as any} size={35} color={st.fg} />
         </View>
       </View>
+      {!!order.pharmacyNote && (
+        <View style={styles.actionCard}>
+          <Text style={[styles.cardTitle, { writingDirection: textDirection }]}>
+            ✉️ {t("orderSuccess.pharmacyNote")}
+          </Text>
 
+          <Text style={[styles.hint, { writingDirection: textDirection }]}>
+            {order.pharmacyNoteKey
+              ? t(order.pharmacyNoteKey as any)
+              : order.pharmacyNote}
+          </Text>
+        </View>
+      )}
+
+      {order.status === "Awaiting Patient" && (
+        <View style={styles.actionCard}>
+          <Text style={[styles.cardTitle, { writingDirection: textDirection }]}>
+            ⚠️ {t("substitution.actionNeeded")}
+          </Text>
+
+          <Text style={[styles.hint, { writingDirection: textDirection }]}>
+            {t("substitution.actionNeededSub")}
+          </Text>
+
+          {(order.substitutions || []).map((s: any) => (
+            <View key={s.itemIndex} style={styles.subBox}>
+              <Text style={[styles.subLine, { writingDirection: textDirection }]}>
+                {t("substitution.original")}: <Text style={styles.subBold}>{s.originalName}</Text>
+              </Text>
+
+              <Text style={[styles.subLine, { writingDirection: textDirection }]}>
+                {t("substitution.alternate")}:{" "}
+                <Text style={styles.subBold}>
+                  {s.name}
+                  {s.strength ? ` (${s.strength})` : ""}
+                </Text>
+              </Text>
+
+              <Text style={[styles.subLine, { writingDirection: textDirection }]}>
+                {t("substitution.qty")}: {s.qty} × Rs {s.price} = Rs {(s.qty * s.price).toFixed(0)}
+              </Text>
+
+              {s.status === "pending" ? (
+                <View style={styles.subActions}>
+                  <TouchableOpacity
+                    style={styles.declineBtn}
+                    disabled={busy}
+                    onPress={() => respond(s.itemIndex, false)}
+                  >
+                    <Text style={styles.declineText}>{t("substitution.decline")}</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.approveBtn}
+                    disabled={busy}
+                    onPress={() => respond(s.itemIndex, true)}
+                  >
+                    <Text style={styles.approveText}>{t("substitution.approve")}</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <Text
+                  style={{
+                    marginTop: 8,
+                    fontWeight: "800",
+                    color: s.status === "approved" ? "#15803D" : "#B91C1C",
+                  }}
+                >
+                  {t(`substitution.${s.status}` as any)}
+                </Text>
+              )}
+            </View>
+          ))}
+
+          <View style={styles.row}>
+            <Text style={[styles.label, { writingDirection: textDirection }]}>
+              {t("substitution.newTotal")}
+            </Text>
+            <Text style={styles.total}>Rs {substitutionTotal(order).toFixed(0)}</Text>
+          </View>
+        </View>
+      )}
+
+      {CANCELLABLE.includes(order.status) && (
+        <TouchableOpacity style={styles.cancelOrderBtn} onPress={cancelOrder}>
+          <Text style={styles.cancelOrderText}>{t("substitution.cancelOrder")}</Text>
+        </TouchableOpacity>
+      )}
       <OrderPayBox order={order} />
 
       {!!order.billId && (
@@ -221,6 +347,11 @@ export default function OrderSuccess() {
             <Text style={[styles.itemName, { writingDirection: textDirection }]} numberOfLines={1}>
               {it.name} {it.strength ? `(${it.strength})` : ""}
             </Text>
+            {it.replaced && !!it.originalName && (
+              <Text style={{ color: "#0D9488", fontSize: 12 }}>
+                {t("substitution.replacedFrom")}: {it.originalName}
+              </Text>
+            )}
             <Text style={styles.itemQty}>x{it.qty || it.quantity || 1}</Text>
           </View>
         ))}
@@ -357,4 +488,31 @@ const styles = StyleSheet.create({
   continueBtnText: { fontSize: 16, color: "#0D9488", fontWeight: "700" },
   historyBtn: { backgroundColor: "#0D9488", marginTop: 20, paddingHorizontal: 25, paddingVertical: 14, borderRadius: 12 },
   historyBtnText: { color: "#fff", fontWeight: "700" },
+  actionCard: {
+    width: "100%",
+    backgroundColor: "#FFF7ED",
+    borderRadius: RADIUS.lg,
+    borderWidth: 1.5,
+    borderColor: "#FDBA74",
+    padding: 18,
+    marginTop: 18,
+  },
+  subBox: {
+    backgroundColor: "#fff",
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: "#FED7AA",
+  },
+  subLine: { color: "#475569", marginTop: 3, fontSize: 13 },
+  subBold: { color: "#0F172A", fontWeight: "800" },
+  subActions: { flexDirection: "row", gap: 10, marginTop: 12 },
+  approveBtn: { flex: 1, height: 44, borderRadius: 12, backgroundColor: "#16A34A", justifyContent: "center", alignItems: "center" },
+  approveText: { color: "#fff", fontWeight: "800" },
+  declineBtn: { flex: 1, height: 44, borderRadius: 12, borderWidth: 1.5, borderColor: "#DC2626", justifyContent: "center", alignItems: "center" },
+  declineText: { color: "#DC2626", fontWeight: "800" },
+  cancelOrderBtn: { width: "100%", height: 48, borderRadius: 12, borderWidth: 1.5, borderColor: "#DC2626", marginTop: 14, justifyContent: "center", alignItems: "center" },
+  cancelOrderText: { color: "#DC2626", fontWeight: "800" },
 });
+

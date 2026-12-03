@@ -1,3 +1,4 @@
+
 import imagepath from "@/src/constraints/imagepath";
 import { useLanguage } from "@/src/context/LanguageContext";
 import { useTranslation } from "@/src/hooks/useTranslation";
@@ -21,7 +22,7 @@ import BackButton from "./BackButton";
 export const TEAL = "#0D9488";
 type IconName = keyof typeof Ionicons.glyphMap;
 
-/* ---------- Poori screen: login jaisa background + safed card ---------- */
+/* ---------- Auth screen background and card ---------- */
 export function AuthShell({
     children,
     showBack = false,
@@ -36,7 +37,19 @@ export function AuthShell({
         <ImageBackground source={imagepath.background} style={s.bg}>
             <View style={s.overlay} />
 
-            {showBack && <BackButton style={s.back} />}
+            {showBack && (
+                <View
+                    style={{
+                        position: "absolute",
+                        top: 52,
+                        left: isUrdu ? undefined : 20,
+                        right: isUrdu ? 20 : undefined,
+                        zIndex: 10,
+                    }}
+                >
+                    <BackButton />
+                </View>
+            )}
 
             <KeyboardAvoidingView
                 style={{ flex: 1 }}
@@ -52,7 +65,10 @@ export function AuthShell({
                     <Text
                         style={[
                             s.tag,
-                            isUrdu && { writingDirection: "rtl" },
+                            isUrdu && {
+                                writingDirection: "rtl",
+                                textAlign: "center",
+                            },
                         ]}
                     >
                         {t("authComponents.tagline")}
@@ -65,7 +81,7 @@ export function AuthShell({
     );
 }
 
-/* ---------- Gol icon ---------- */
+/* ---------- Icon colors ---------- */
 const TONES = {
     teal: { bg: "#CCFBF1", fg: TEAL },
     green: { bg: "#DCFCE7", fg: "#16A34A" },
@@ -89,6 +105,7 @@ export function AuthIcon({
     );
 }
 
+/* ---------- Auth title ---------- */
 export function AuthTitle({
     title,
     subtitle,
@@ -103,7 +120,10 @@ export function AuthTitle({
             <Text
                 style={[
                     s.title,
-                    isUrdu && { writingDirection: "rtl" },
+                    isUrdu && {
+                        writingDirection: "rtl",
+                        textAlign: "center",
+                    },
                 ]}
             >
                 {title}
@@ -113,7 +133,10 @@ export function AuthTitle({
                 <Text
                     style={[
                         s.subtitle,
-                        isUrdu && { writingDirection: "rtl" },
+                        isUrdu && {
+                            writingDirection: "rtl",
+                            textAlign: "center",
+                        },
                     ]}
                 >
                     {subtitle}
@@ -123,7 +146,7 @@ export function AuthTitle({
     );
 }
 
-/* ---------- Input: icon + (password ho to) aankh ---------- */
+/* ---------- Input with icon and password visibility ---------- */
 export function AuthInput({
     label,
     icon,
@@ -155,6 +178,7 @@ export function AuthInput({
             <View
                 style={[
                     s.inputBox,
+                    { flexDirection: isUrdu ? "row-reverse" : "row" },
                     focus && {
                         borderColor: TEAL,
                         backgroundColor: "#F0FDFA",
@@ -176,9 +200,11 @@ export function AuthInput({
                     onBlur={() => setFocus(false)}
                     style={[
                         s.input,
-                        isUrdu && {
-                            writingDirection: "rtl",
-                            textAlign: "right",
+                        {
+                            marginLeft: isUrdu ? 0 : 10,
+                            marginRight: isUrdu ? 10 : 0,
+                            textAlign: isUrdu ? "right" : "left",
+                            writingDirection: isUrdu ? "rtl" : "ltr",
                         },
                     ]}
                 />
@@ -204,7 +230,7 @@ export function AuthInput({
     );
 }
 
-/* ---------- Button ---------- */
+/* ---------- Auth button ---------- */
 export function AuthButton({
     title,
     onPress,
@@ -222,6 +248,7 @@ export function AuthButton({
 }) {
     const { isUrdu } = useLanguage();
     const off = disabled || loading;
+
     const bg =
         variant === "primary"
             ? off
@@ -256,13 +283,21 @@ export function AuthButton({
                     color={variant === "primary" ? "#fff" : TEAL}
                 />
             ) : (
-                <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <View
+                    style={{
+                        flexDirection: isUrdu ? "row-reverse" : "row",
+                        alignItems: "center",
+                    }}
+                >
                     {!!icon && (
                         <Ionicons
                             name={icon}
                             size={18}
                             color={color}
-                            style={{ marginRight: 8 }}
+                            style={{
+                                marginRight: isUrdu ? 0 : 8,
+                                marginLeft: isUrdu ? 8 : 0,
+                            }}
                         />
                     )}
 
@@ -270,7 +305,10 @@ export function AuthButton({
                         style={[
                             s.btnText,
                             { color },
-                            isUrdu && { writingDirection: "rtl" },
+                            isUrdu && {
+                                writingDirection: "rtl",
+                                textAlign: "center",
+                            },
                         ]}
                     >
                         {title}
@@ -281,7 +319,7 @@ export function AuthButton({
     );
 }
 
-/* ---------- Password ki mazbooti ---------- */
+/* ---------- Password strength ---------- */
 export function PasswordStrength({
     password,
 }: {
@@ -348,7 +386,7 @@ export function PasswordStrength({
     );
 }
 
-/* ---------- Shart ki list ---------- */
+/* ---------- Password rules ---------- */
 export function Rule({
     ok,
     text,
@@ -361,7 +399,7 @@ export function Rule({
     return (
         <View
             style={{
-                flexDirection: "row",
+                flexDirection: isUrdu ? "row-reverse" : "row",
                 alignItems: "center",
                 marginTop: 5,
             }}
@@ -374,7 +412,9 @@ export function Rule({
 
             <Text
                 style={{
-                    marginLeft: 8,
+                    marginLeft: isUrdu ? 0 : 8,
+                    marginRight: isUrdu ? 8 : 0,
+                    flex: 1,
                     color: ok ? "#166534" : "#64748B",
                     fontSize: 13,
                     writingDirection: isUrdu ? "rtl" : "ltr",
@@ -392,12 +432,6 @@ const s = StyleSheet.create({
     overlay: {
         ...StyleSheet.absoluteFillObject,
         backgroundColor: "rgba(0,0,0,0.55)",
-    },
-    back: {
-        position: "absolute",
-        top: 52,
-        left: 20,
-        zIndex: 10,
     },
     scroll: {
         flexGrow: 1,
@@ -469,7 +503,6 @@ const s = StyleSheet.create({
     },
     input: {
         flex: 1,
-        marginLeft: 10,
         fontSize: 15,
         color: "#0F172A",
     },

@@ -1,3 +1,4 @@
+
 import PaymentSheet, { PayInput } from "@/src/components/PaymentSheet";
 import { useAuth } from "@/src/context/AuthContext";
 import { useLanguage } from "@/src/context/LanguageContext";
@@ -24,8 +25,13 @@ export default function AppointmentPayBox({
     const [sheet, setSheet] = useState(false);
 
     const textDirection = isUrdu
-        ? { writingDirection: "rtl" as const, textAlign: "right" as const }
+        ? {
+            writingDirection: "rtl" as const,
+            textAlign: "right" as const,
+        }
         : {};
+
+    const rowDirection = isUrdu ? "row-reverse" as const : "row" as const;
 
     const st = apptPayLabel(a);
     if (!st) return null;
@@ -50,7 +56,10 @@ export default function AppointmentPayBox({
     const cash = () =>
         Alert.alert(
             t("appointmentPay.cashReceived"),
-            t("appointmentPay.cashConfirmation").replace("{amount}", String(a.fee)),
+            t("appointmentPay.cashConfirmation").replace(
+                "{amount}",
+                String(a.fee)
+            ),
             [
                 { text: t("appointmentPay.no"), style: "cancel" },
                 {
@@ -60,7 +69,10 @@ export default function AppointmentPayBox({
                             await markAppointmentCashReceived(a, me);
                         } catch (e) {
                             console.log(e);
-                            Alert.alert(t("appointmentPay.error"), t("appointmentPay.updateFailed"));
+                            Alert.alert(
+                                t("appointmentPay.error"),
+                                t("appointmentPay.updateFailed")
+                            );
                         }
                     },
                 },
@@ -80,7 +92,10 @@ export default function AppointmentPayBox({
                             await switchAppointmentToCash(a.id);
                         } catch (e) {
                             console.log(e);
-                            Alert.alert(t("appointmentPay.error"), t("appointmentPay.updateFailed"));
+                            Alert.alert(
+                                t("appointmentPay.error"),
+                                t("appointmentPay.updateFailed")
+                            );
                         }
                     },
                 },
@@ -106,7 +121,9 @@ export default function AppointmentPayBox({
 
             Alert.alert(
                 t("appointmentPay.payment"),
-                m.includes("TID") ? m : t("appointmentPay.submitFailed")
+                m.includes("TID")
+                    ? m
+                    : t("appointmentPay.submitFailed")
             );
 
             return false;
@@ -135,8 +152,12 @@ export default function AppointmentPayBox({
         >
             <Text
                 style={[
-                    { color: fg, fontWeight: "800", fontSize: 12 },
-                    isUrdu && { writingDirection: "rtl" },
+                    {
+                        color: fg,
+                        fontWeight: "800",
+                        fontSize: 12,
+                    },
+                    textDirection,
                 ]}
             >
                 {text}
@@ -155,7 +176,7 @@ export default function AppointmentPayBox({
         >
             <View
                 style={{
-                    flexDirection: "row",
+                    flexDirection: rowDirection,
                     alignItems: "center",
                     justifyContent: "space-between",
                 }}
@@ -168,13 +189,27 @@ export default function AppointmentPayBox({
                         borderRadius: 12,
                     }}
                 >
-                    <Text style={{ color: st.fg, fontWeight: "800", fontSize: 11 }}>
+                    <Text
+                        style={{
+                            color: st.fg,
+                            fontWeight: "800",
+                            fontSize: 11,
+                            writingDirection: isUrdu ? "rtl" : "ltr",
+                        }}
+                    >
                         💳 {translateStatus(st.label)}
                     </Text>
                 </View>
 
                 {Number(a.fee) > 0 && (
-                    <Text style={{ color: "#0F172A", fontWeight: "800" }}>
+                    <Text
+                        style={{
+                            color: "#0F172A",
+                            fontWeight: "800",
+                            writingDirection: "ltr",
+                            textAlign: isUrdu ? "left" : "right",
+                        }}
+                    >
                         Rs {a.fee}
                         {a.paymentGateway
                             ? ` • ${a.paymentGateway}`
@@ -186,7 +221,8 @@ export default function AppointmentPayBox({
             </View>
 
             {!!a.paymentVerifiedByName &&
-                (a.paymentStatus === "Paid" || a.paymentStatus === "Rejected") && (
+                (a.paymentStatus === "Paid" ||
+                    a.paymentStatus === "Rejected") && (
                     <Text
                         style={[
                             {
@@ -208,56 +244,82 @@ export default function AppointmentPayBox({
                     </Text>
                 )}
 
-            {a.paymentStatus === "Rejected" && !!a.paymentRejectReason && (
-                <Text
-                    style={[
-                        { color: "#B91C1C", marginTop: 6, fontSize: 12 },
-                        textDirection,
-                    ]}
-                >
-                    {t("appointmentPay.reason")}: {a.paymentRejectReason}
-                </Text>
-            )}
+            {a.paymentStatus === "Rejected" &&
+                !!a.paymentRejectReason && (
+                    <Text
+                        style={[
+                            {
+                                color: "#B91C1C",
+                                marginTop: 6,
+                                fontSize: 12,
+                            },
+                            textDirection,
+                        ]}
+                    >
+                        {t("appointmentPay.reason")}: {a.paymentRejectReason}
+                    </Text>
+                )}
 
-            {viewer === "patient" && a.paymentStatus === "Rejected" && (
-                <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-                    {btn(
-                        "#0D9488",
-                        "#fff",
-                        t("appointmentPay.resubmitTid"),
-                        () => setSheet(true)
-                    )}
+            {viewer === "patient" &&
+                a.paymentStatus === "Rejected" && (
+                    <View
+                        style={{
+                            flexDirection: rowDirection,
+                            gap: 8,
+                            marginTop: 10,
+                        }}
+                    >
+                        {btn(
+                            "#0D9488",
+                            "#fff",
+                            t("appointmentPay.resubmitTid"),
+                            () => setSheet(true)
+                        )}
 
-                    {btn(
-                        "#fff",
-                        "#0D9488",
-                        t("appointmentPay.switchToCash"),
-                        toCash,
-                        "#0D9488"
-                    )}
-                </View>
-            )}
+                        {btn(
+                            "#fff",
+                            "#0D9488",
+                            t("appointmentPay.switchToCash"),
+                            toCash,
+                            "#0D9488"
+                        )}
+                    </View>
+                )}
 
-            {viewer === "reception" && a.paymentStatus === "Unpaid" && (
-                <View style={{ flexDirection: "row", marginTop: 10 }}>
-                    {btn(
-                        "#16A34A",
-                        "#fff",
-                        t("appointmentPay.cashReceived"),
-                        cash
-                    )}
-                </View>
-            )}
+            {viewer === "reception" &&
+                a.paymentStatus === "Unpaid" && (
+                    <View
+                        style={{
+                            flexDirection: rowDirection,
+                            marginTop: 10,
+                        }}
+                    >
+                        {btn(
+                            "#16A34A",
+                            "#fff",
+                            t("appointmentPay.cashReceived"),
+                            cash
+                        )}
+                    </View>
+                )}
 
             {viewer === "reception" &&
                 a.paymentStatus === "Pending Verification" && (
                     <Text
                         style={[
-                            { color: "#1D4ED8", marginTop: 6, fontSize: 12 },
+                            {
+                                color: "#1D4ED8",
+                                marginTop: 6,
+                                fontSize: 12,
+                            },
                             textDirection,
                         ]}
                     >
-                        TID {a.paymentTxnId} — {t("appointmentPay.verifyInAlerts")}
+                        <Text style={{ writingDirection: "ltr" }}>
+                            TID {a.paymentTxnId}
+                        </Text>
+                        {" — "}
+                        {t("appointmentPay.verifyInAlerts")}
                     </Text>
                 )}
 
@@ -265,7 +327,11 @@ export default function AppointmentPayBox({
                 a.paymentStatus === "Pending Verification" && (
                     <Text
                         style={[
-                            { color: "#1D4ED8", marginTop: 6, fontSize: 12 },
+                            {
+                                color: "#1D4ED8",
+                                marginTop: 6,
+                                fontSize: 12,
+                            },
                             textDirection,
                         ]}
                     >

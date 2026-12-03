@@ -1,5 +1,5 @@
 import { db } from "@/src/config/firebaseConfig";
-import { appText } from "@/src/utils/appLanguage";
+import { appTranslate } from "@/src/utils/appLanguage";
 import { infoNotif, notify, roleLabel } from "@/src/utils/notificationService";
 import * as Clipboard from "expo-clipboard";
 import {
@@ -11,13 +11,16 @@ import { Alert } from "react-native";
 export const normalizeTid = (t: string) =>
     String(t || "").replace(/\s+/g, "").toUpperCase();
 
-export const copyText = async (text: string, msg = "Copied") => {
+export const copyText = async (
+    text: string,
+    msg = appTranslate("payment.copied")
+) => {
     try {
         await Clipboard.setStringAsync(String(text));
         Alert.alert("✅", msg);
     } catch {
         Alert.alert(
-            appText("Copy failed", "کاپی نہیں ہو سکا"),
+            appTranslate("payment.copyFailed"),
             String(text),
         );
     }
@@ -78,15 +81,15 @@ export const APPT_PAY_STYLE: Record<string, { bg: string; fg: string; label: str
 const appointmentPaymentLabel = (status: string) => {
     switch (status) {
         case "Free":
-            return appText("Free", "مفت");
+            return appTranslate("payment.free");
         case "Unpaid":
-            return appText("Cash Pending", "نقد ادائیگی باقی ہے");
+            return appTranslate("payment.cashPending");
         case "Pending Verification":
-            return appText("Verification Pending", "تصدیق زیرِ التوا");
+            return appTranslate("payment.verificationPending");
         case "Paid":
-            return appText("Paid ✅", "ادا شدہ ✅");
+            return appTranslate("payment.paidStatus") + " ✅";
         case "Rejected":
-            return appText("Payment Rejected", "ادائیگی مسترد کر دی گئی");
+            return appTranslate("payment.paymentRejected");
         default:
             return "";
     }
@@ -104,19 +107,13 @@ export const apptPayLabel = (a: any) => {
 
 export const assertTidFree = async (tid: string) => {
     if (!tid || tid.length < 6) {
-        throw new Error(appText(
-            "TID must contain at least 6 characters.",
-            "TID کم از کم 6 حروف یا نمبروں پر مشتمل ہونی چاہیے۔",
-        ));
+        throw new Error(appTranslate("payment.invalidTid"));
     }
 
     const s = await getDoc(doc(db, "paymentTxns", tid));
 
     if (s.exists()) {
-        throw new Error(appText(
-            "This TID has already been used. Please enter the correct TID.",
-            "یہ TID پہلے استعمال ہو چکی ہے۔ درست TID درج کریں۔",
-        ));
+        throw new Error(appTranslate("payment.tidAlreadyUsed"));
     }
 };
 
@@ -141,7 +138,7 @@ const apptNotification = (
     type: "payment",
     refType: "appointment",
     refId: id,
-    title: `${appText("Consultation payment", "معائنہ فیس کی ادائیگی")} Rs ${fee}`,
+    title: `${appTranslate("payment.consultationPayment")} Rs ${fee}`,
     body: `${data.name} • Dr. ${data.doctorName} • ${pay.gateway} • TID ${tid}`,
     amount: fee,
     txnId: tid,
@@ -233,8 +230,9 @@ export async function createAppointmentWithPayment(
                 patientId: data.patientId,
                 phone: data.phone,
                 toUid: data.doctorId,
-                title: appText("New appointment", "نئی اپائنٹمنٹ"),
-                body: `${data.name} • ${appText("Token", "ٹوکن")} ${data.token} • ${data.time}`,
+                titleKey: "payment.newAppointment",
+                bodyKey: "payment.newAppointmentBody",
+                params: { name: data.name, token: data.token, time: data.time },
                 refType: "appointment",
                 refId: ref.id,
             }, uid),
@@ -252,11 +250,12 @@ export async function createAppointmentWithPayment(
                 patientId: data.patientId,
                 phone: data.phone,
                 toRole: "reception",
-                title: appText("New booking", "نئی بکنگ"),
-                body: `${data.name} • Dr. ${data.doctorName} • ${paymentStatus === "Unpaid"
-                    ? appText("Collect fee in cash", "فیس نقد وصول کریں")
-                    : appText("Free", "مفت")
-                    }`,
+                titleKey: "payment.newBooking",
+                bodyKey:
+                    paymentStatus === "Unpaid"
+                        ? "payment.newBookingCash"
+                        : "payment.newBookingFree",
+                params: { name: data.name, doctor: data.doctorName },
                 refType: "appointment",
                 refId: ref.id,
             }, uid),
@@ -333,11 +332,9 @@ export async function markAppointmentCashReceived(appt: any, by: By) {
     if (appt.userId) {
         await notify({
             toUid: appt.userId,
-            title: appText("Cash received ✅", "نقد رقم وصول ہو گئی ✅"),
-            body: appText(
-                `Consultation fee Rs ${appt.fee} paid. Received by: ${by.name} (${roleLabel(by.role)})`,
-                `معائنہ فیس Rs ${appt.fee} ادا ہو گئی۔ وصول کرنے والا: ${by.name} (${roleLabel(by.role)})`,
-            ),
+            titleKey: "payment.cashReceived",
+            bodyKey: "payment.consultationCashReceived",
+            params: { fee: appt.fee, name: by.name, role: roleLabel(by.role) },
             refType: "appointment",
             refId: appt.id,
         }, by.uid);
@@ -376,11 +373,9 @@ export async function verifyAppointmentPayment(
             doc(collection(db, "notifications")),
             infoNotif({
                 toUid: notif.fromUid,
-                title: appText("Payment verified ✅", "ادائیگی کی تصدیق ہو گئی ✅"),
-                body: appText(
-                    `Your consultation fee has been paid. Verified by: ${who}`,
-                    `آپ کی معائنہ فیس ادا ہونے کی تصدیق ہو گئی ہے۔ تصدیق کنندہ: ${who}`,
-                ),
+                titleKey: "payment.paymentVerified",
+                bodyKey: "payment.consultationPaymentVerified",
+                params: { who },
                 refType: "appointment",
                 refId: notif.refId,
                 extra: {
@@ -433,11 +428,9 @@ export async function rejectAppointmentPayment(
             doc(collection(db, "notifications")),
             infoNotif({
                 toUid: notif.fromUid,
-                title: appText("Payment rejected ❌", "ادائیگی مسترد کر دی گئی ❌"),
-                body: appText(
-                    `Reason: ${reason}. Rejected by: ${who}. Resubmit your TID in Appointments or switch to cash.`,
-                    `وجہ: ${reason}۔ مسترد کرنے والا: ${who}۔ اپائنٹمنٹس میں دوبارہ TID بھیجیں یا نقد ادائیگی منتخب کریں۔`,
-                ),
+                titleKey: "payment.paymentRejected",
+                bodyKey: "payment.appointmentPaymentRejected",
+                params: { reason, who },
                 refType: "appointment",
                 refId: notif.refId,
                 extra: {
