@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "459137852030",
+    "project_id": "agentic-healthcare-opd",
+    "storage_bucket": "agentic-healthcare-opd.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:459137852030:android:055d5708e2fd00cfa1ae2f",
+        "android_client_info": {
+          "package_name": "com.anonymous.AgenticHealthCareApp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAwWLbUnevjYwnCE6J5iv9gnDEAxXhIDf4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
