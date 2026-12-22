@@ -9,8 +9,8 @@ import {
   I18nManager,
   View,
 } from "react-native";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-
 // Keep the entire app layout LTR.
 // Urdu text will use individual writingDirection: "rtl".
 I18nManager.allowRTL(false);
@@ -127,14 +127,16 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      <KeyboardProvider>
+        <LanguageProvider>
+          <AuthProvider>
+            <AuthGuard>
+              <Stack screenOptions={{ headerShown: false }} />
+            </AuthGuard>
+          </AuthProvider>
+        </LanguageProvider>
+      </KeyboardProvider>
 
-      <LanguageProvider>
-        <AuthProvider>
-          <AuthGuard>
-            <Stack screenOptions={{ headerShown: false }} />
-          </AuthGuard>
-        </AuthProvider>
-      </LanguageProvider>
     </SafeAreaProvider>
 
   );
